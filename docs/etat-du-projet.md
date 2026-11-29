@@ -1031,6 +1031,8 @@ tests/fixtures/             Musée de test figé, indépendant de la démo
 docs/selection-oeuvres.md   Sélection d'œuvres réelles : source et licence de chaque pièce
 docs/selection-oeuvres.json Les mêmes données, pour l'intégration
 vercel.json                 Configuration de l'hébergement (pas encore relié)
+.claude/skills/lot-musee/   Skill de Claude Code : mener un lot de bout en bout (règles, tests, captures avant/après
+                            avec captures.mjs, aperçu, état du projet, envoi) ; se déclenche seule ou par /lot-musee
 ```
 
 ### Options d'adresse
