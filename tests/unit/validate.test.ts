@@ -491,3 +491,58 @@ describe('audioguide : textes, témoignages et présentations de salle', () => {
     expect(errorsOf(museum)).toContain(`Œuvre "${art.id}" : témoignage : indiquez son fichier audio`);
   });
 });
+
+describe('faux plafond', () => {
+  /** Le musée de test, avec un faux plafond dans sa galerie (8 m sur 12, haute de 4,2 m). */
+  const withSoffit = (soffit: unknown, change: (museum: MuseumConfig) => void = () => {}) => {
+    const museum = fixture();
+    (museum.rooms.find((r) => r.id === 'galerie')! as { soffit?: unknown }).soffit = soffit;
+    change(museum);
+    return museum;
+  };
+  const before = errorsOf(fixture());
+  const fresh = (museum: MuseumConfig) => errorsOf(museum).filter((e) => !before.includes(e));
+
+  it('accepte un faux plafond au bord droit ou en courbe', () => {
+    expect(fresh(withSoffit({ wall: 'east', depth: 2 }))).toEqual([]);
+    expect(fresh(withSoffit({ wall: 'west', depth: [1.2, 3, 1.6], drop: 0.8, color: '#f7f5f0', spots: 0 }))).toEqual([]);
+  });
+
+  it('refuse un mur inconnu, une avancée ou une retombée impossibles', () => {
+    expect(fresh(withSoffit({ wall: 'nord', depth: 2 }))).toEqual(['Salle "galerie" : faux plafond : mur inconnu (north, south, east ou west)']);
+    expect(fresh(withSoffit({ wall: 'east', depth: [2, 0.1] }))).toEqual(['Salle "galerie" : faux plafond : avancée invalide (une à huit valeurs, de 0,4 m au moins)']);
+    expect(fresh(withSoffit({ wall: 'east', depth: [] }))).toEqual(['Salle "galerie" : faux plafond : avancée invalide (une à huit valeurs, de 0,4 m au moins)']);
+    expect(fresh(withSoffit({ wall: 'east', depth: 7 }))).toEqual(['Salle "galerie" : faux plafond : il couvrirait presque toute la salle (laissez au moins 1 m à découvert)']);
+    expect(fresh(withSoffit({ wall: 'east', depth: 2, drop: 0.1 }))).toEqual(['Salle "galerie" : faux plafond : retombée trop faible (minimum 0,2 m)']);
+    expect(fresh(withSoffit({ wall: 'east', depth: 2, drop: 2 }))).toContain('Salle "galerie" : faux plafond : trop bas (minimum 2,4 m sous sa sous-face)');
+    expect(fresh(withSoffit({ wall: 'east', depth: 2, color: 'blanc', spots: 0.2 }))).toEqual([
+      'Salle "galerie" : faux plafond : couleur invalide : "blanc" (attendu : "#rrggbb")',
+      'Salle "galerie" : faux plafond : écart des spots invalide (0 pour aucun, sinon de 0,6 à 5 m)',
+    ]);
+  });
+
+  it('ne passe ni sous une verrière, ni dans une rotonde', () => {
+    const skylight = (depth: number) => withSoffit({ wall: 'east', depth }, (museum) => (museum.rooms.find((r) => r.id === 'galerie')!.ceiling = { type: 'skylight', margin: 1.8 }));
+    expect(fresh(skylight(1.4))).toEqual([]);
+    expect(fresh(skylight(2))).toEqual(['Salle "galerie" : faux plafond : il passerait sous la verrière (avancée à réduire, ou marge de la verrière à agrandir)']);
+    const round = withSoffit({ wall: 'east', depth: 2 }, (museum) => {
+      const room = museum.rooms.find((r) => r.id === 'galerie')!;
+      room.rotunda = {};
+      room.artworks = [];
+      room.benches = [];
+      for (const tour of museum.tours ?? []) tour.stops = tour.stops.filter((id) => museum.rooms.some((r) => r.artworks.some((a) => a.id === id)));
+    });
+    expect(fresh(round)).toContain('Salle "galerie" : faux plafond : une rotonde n\'en reçoit pas');
+  });
+
+  it('une œuvre ou une porte ne monte pas plus haut que le faux plafond qui la couvre', () => {
+    // Sous une retombée de 1,6 m, la sous-face est à 2,6 m : une œuvre accrochée haut sur le mur est la dépasse.
+    const low = (change: (museum: MuseumConfig) => void = () => {}) => withSoffit({ wall: 'east', depth: 2, drop: 1.6 }, change);
+    expect(fresh(low())).toEqual([]);
+    expect(fresh(low((museum) => (painting(museum, 'partition-pour-le-vent').y = 2.1)))).toEqual(['Œuvre "partition-pour-le-vent" : trop haute pour le faux plafond de la salle']);
+    // Sur le mur d'en face, hors du faux plafond, la même hauteur convient.
+    expect(fresh(low((museum) => (painting(museum, 'portee').y = 2.1)))).toEqual([]);
+    // La porte du hall ouvre dans le mur ouest de la galerie : un faux plafond bas, de ce côté, lui barre le passage.
+    expect(fresh(withSoffit({ wall: 'west', depth: 2, drop: 1.6 }))).toEqual(['Salle "galerie" : faux plafond : une porte monte plus haut que lui']);
+  });
+});

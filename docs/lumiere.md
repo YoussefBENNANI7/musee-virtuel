@@ -12,6 +12,7 @@ Avec la lumière précalculée, Blender (le logiciel libre de 3D) calcule une fo
 - la gorge lumineuse du plafond qui lave le haut des murs ;
 - sous une verrière, la lumière du ciel et une vraie tache de soleil, avec l'ombre des traverses et celle des sculptures ;
 - la lumière chaude des lanternes du patio sur les murs ;
+- sous un faux plafond, la lumière de ses spots encastrés, et l'ombre qu'il porte ;
 - les angles et le pied des murs qui s'assombrissent légèrement ;
 - l'ombre de contact sous les bancs, les socles, la fontaine et autour des cadres ;
 - la lumière des salles voisines qui entre par les portes.
@@ -117,11 +118,13 @@ Après une modification dans l'éditeur (une photo ajoutée, déplacée ou retir
 
 | Passe | Ce qui éclaire | Rôle dans l'assemblage |
 |---|---|---|
-| Base | Ambiance du plafond, gorge lumineuse, ciel de la verrière, lanternes | On n'en garde que les variations autour de sa valeur médiane ; la clarté et la teinte viennent du décor |
+| Base | Ambiance du plafond, gorge lumineuse, ciel de la verrière, lanternes, spots encastrés d'un faux plafond | On n'en garde que les variations autour de sa valeur médiane ; la clarté et la teinte viennent du décor |
 | Accent | Projecteurs sur les œuvres, ou soleil sous une verrière | Ajoutée avec la force demandée : le faisceau par rapport à la clarté du mur, la tache de soleil par rapport à celle du sol |
 | Voisines | Les surfaces des autres salles, avec la couleur qu'elles ont à l'écran | Ajoutée telle quelle |
 | Contact | Rien : part du voisinage proche (1 m) que chaque point voit dégagée | Assombrit le pied des objets et les angles |
 
 **Garde-fous.** Une surface ne peut pas être beaucoup plus claire que sa valeur médiane (un plafond : moitié plus au maximum), et la couleur propre au calcul n'est gardée qu'en partie : sans cela, une gorge lumineuse sur un mur de terre cuite devient rouge vif, et le plafond d'une salle sombre s'éclaircit sur ses bords. Les lumières les plus fortes sont arrondies en douceur, et l'image garde la lumière divisée par 2, 4 ou 8 selon la salle (champ `encode`) : une salle sombre aux projecteurs puissants a besoin d'une plage plus large.
 
-**Marques posées par le bâtiment** sur ses surfaces (`userData`) : `lumiere` (surface de la salle), `habillage` (bande plaquée sur un mur), `gorge` (gorge lumineuse), `verriere` (vitrage), `soleil` (tache de soleil peinte), `embrasure` (épaisseur d'une porte), `halo` (halo peint autour d'une œuvre), `ombrePeinte` (ombre peinte sous un objet), `lanterne`.
+**Faux plafond.** Sa sous-face est une surface de la salle : elle a sa place dans l'atlas. Ce qu'il cache (le plafond et le haut des murs, au-dessus de lui) n'est pas calculé : ces triangles ne font que fermer le volume, sinon la lumière qui s'y perdrait fausserait la valeur médiane des murs et du plafond, donc la clarté de toute la salle. L'ambiance du plafond haut s'arrête à son bord ; sous lui, la lumière vient de ses spots, de la même force à surface égale. Sa retombée, courbe, ne lit pas l'atlas : elle garde l'éclairage par formule.
+
+**Marques posées par le bâtiment** sur ses surfaces (`userData`) : `lumiere` (surface de la salle), `habillage` (bande plaquée sur un mur), `gorge` (gorge lumineuse), `verriere` (vitrage), `soleil` (tache de soleil peinte), `spotEncastre` (lampe et collerette d'un spot de faux plafond, hors du calcul), `embrasure` (épaisseur d'une porte), `halo` (halo peint autour d'une œuvre), `ombrePeinte` (ombre peinte sous un objet), `lanterne`.

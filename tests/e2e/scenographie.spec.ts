@@ -142,3 +142,54 @@ test('une rotonde claire : matières repeintes, et cartels sous les œuvres du m
   expect(after.brightest).toBeGreaterThan(before.brightest * 3);
   expect(errors).toEqual([]);
 });
+
+test('un faux plafond : sous-face, retombée et spots encastrés, comptés dans le calcul de la lumière', async ({ page }) => {
+  /** Ce que la salle montre de son faux plafond, et la scène qu'elle donne au calcul de la lumière. */
+  const scene = () =>
+    page.evaluate(() => {
+      const m = (window as any).__museum;
+      const parts: Record<string, { y: number; target: boolean }> = {};
+      m.world.group.traverse((o: any) => {
+        if (!['faux-plafond', 'retombée', 'spots-encastrés'].includes(o.name)) return;
+        o.updateWorldMatrix(true, false);
+        parts[o.name] = { y: o.matrixWorld.elements[13], target: o.userData.lumiere === 'galerie' };
+      });
+      const bake = JSON.parse(m.lumiereExport('galerie'));
+      // Triangles à calculer qui se trouvent au-dessus de 3,7 m, à moins d'un mètre du mur est (sa surface est à
+      // x = 13,75 dans le musée). Le plafond se prolonge dans l'épaisseur des murs : cette bande-là ne compte pas.
+      let hidden = 0;
+      for (const mesh of bake.meshes.filter((x: any) => x.role === 'bake')) {
+        for (let k = 0; k < mesh.indices.length; k += 3) {
+          const at = [0, 1, 2].map((axis) => (mesh.positions[mesh.indices[k] * 3 + axis] + mesh.positions[mesh.indices[k + 1] * 3 + axis] + mesh.positions[mesh.indices[k + 2] * 3 + axis]) / 3);
+          if (at[1] > 3.7 && at[0] > 12.8 && at[0] < 13.7 && Math.abs(at[2]) < 5.7) hidden += 1;
+        }
+      }
+      return { parts, hidden, downlights: bake.downlights ?? null, area: bake.areas[0], fingerprint: bake.fingerprint };
+    });
+  const museum = fixture();
+  let errors = await openMuseum(page, { museum });
+  const before = await scene();
+  // Sans faux plafond : rien de tout cela, et le plafond se calcule jusqu'au mur.
+  expect(before.parts).toEqual({});
+  expect(before.downlights).toBeNull();
+  expect(before.hidden).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+
+  museum.rooms.find((r: any) => r.id === 'galerie').soffit = { wall: 'east', depth: [1.2, 3, 1.6] };
+  errors = await openMuseum(page, { museum });
+  const after = await scene();
+  // La sous-face est à 60 cm sous le plafond de la salle (4,2 m), et reçoit la lumière précalculée ; la retombée, non.
+  expect(after.parts['faux-plafond'].y).toBeCloseTo(3.6, 2);
+  expect(after.parts['faux-plafond'].target).toBe(true);
+  expect(after.parts['retombée'].target).toBe(false);
+  expect(after.parts['spots-encastrés'].y).toBeLessThan(3.6);
+  // Le calcul : un spot par lampe, juste sous la sous-face ; l'ambiance du plafond haut recule ; ce que le faux
+  // plafond cache n'est plus calculé ; et l'empreinte de la salle a changé.
+  expect(after.downlights.length).toBeGreaterThan(8);
+  for (const spot of after.downlights) expect(spot.position[1]).toBeCloseTo(3.57, 2);
+  expect(after.area.size[0]).toBeLessThan(before.area.size[0] - 1);
+  expect(after.area.position[0]).toBeLessThan(before.area.position[0]);
+  expect(after.hidden).toBe(0);
+  expect(after.fingerprint).not.toBe(before.fingerprint);
+  expect(errors).toEqual([]);
+});

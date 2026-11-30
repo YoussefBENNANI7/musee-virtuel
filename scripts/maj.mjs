@@ -46,7 +46,7 @@ export const MUSEUMS_DIR = join(ROOT, 'public', 'museums');
 export const BACKUP_DIR = join(ROOT, 'musees-sauvegardes');
 
 /** Champs d'une salle qu'un paquet peut retoucher : sa mise en scène, pas son plan ni ses œuvres. */
-const ROOM_FIELDS = ['name', 'intro', 'decor', 'wall', 'ceiling', 'light', 'benches', 'lanterns', 'counters', 'cubes', 'zones', 'lettering', 'autoHang', 'music'];
+const ROOM_FIELDS = ['name', 'intro', 'decor', 'wall', 'ceiling', 'soffit', 'light', 'benches', 'lanterns', 'counters', 'cubes', 'zones', 'lettering', 'autoHang', 'music'];
 
 /** Réglages d'une rotonde qu'un paquet peut retoucher : sa mise en scène, pas sa forme ni sa porte. */
 const ROTUNDA_FIELDS = ['dome', 'safes', 'frieze', 'niches', 'palette', 'labelsBelow'];

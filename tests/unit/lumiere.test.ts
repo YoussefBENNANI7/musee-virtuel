@@ -161,4 +161,17 @@ describe('atlas de lumière', () => {
     expect(roomContext(room, decor, 'contemporary')).not.toBe(before);
     expect(roomContext(fixture().rooms.find((r) => r.id === room.id)!, decor, 'classic')).not.toBe(before);
   });
+
+  it('un faux plafond change le contexte de sa salle ; sans lui, rien ne change', () => {
+    const decor = { preset: 'argile-claire', ...DECORS['argile-claire'].settings } as never;
+    const room = fixture().rooms.find((r) => r.id === 'galerie')!;
+    const before = roomContext(room, decor, 'contemporary');
+    // Le contexte d'une salle sans faux plafond n'en porte aucune trace : sa lumière déjà calculée reste valable.
+    expect(before).not.toContain('soffit');
+    room.soffit = { wall: 'east', depth: [1.2, 3, 1.6] };
+    const withSoffit = roomContext(room, decor, 'contemporary');
+    expect(withSoffit).not.toBe(before);
+    room.soffit = { wall: 'east', depth: [1.2, 3.2, 1.6] };
+    expect(roomContext(room, decor, 'contemporary')).not.toBe(withSoffit);
+  });
 });

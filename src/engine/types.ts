@@ -207,6 +207,26 @@ export type CeilingConfig =
   | { type: 'cove'; inset?: number; drop?: number };
 
 /**
+ * Faux plafond : un plafond suspendu qui court le long d'un mur et ne couvre qu'une partie de la salle.
+ * Son bord libre peut dessiner une courbe ; sa sous-face porte des spots encastrés, qui éclairent ce qu'il couvre.
+ */
+export interface SoffitConfig {
+  /** Mur le long duquel il court, d'un bout à l'autre. */
+  wall: WallId;
+  /**
+   * Avancée dans la salle, en mètres, comptée depuis le mur. Une valeur : un bord droit. Plusieurs : le bord passe
+   * par ces avancées, réparties de gauche à droite quand on regarde le mur, et va de l'une à l'autre en courbe.
+   */
+  depth: number | number[];
+  /** Retombée : hauteur dont il descend sous le plafond de la salle, en mètres (0,6 par défaut). */
+  drop?: number;
+  /** Couleur ("#rrggbb"). Par défaut, celle du plafond de la salle. */
+  color?: string;
+  /** Écart entre les spots encastrés, en mètres (1,2 par défaut) ; 0 pour un faux plafond sans spots. */
+  spots?: number;
+}
+
+/**
  * Rotonde : la salle garde son plan rectangulaire, mais le visiteur évolue dans un cercle
  * bâti à l'intérieur (mur courbe, coupole ajourée, anneau de laiton au sol).
  */
@@ -419,6 +439,8 @@ export interface RoomConfig {
   intro?: { text: L10n; audio?: L10n };
   /** Musique de fond de la salle : elle se fond dans celle de la salle suivante, et baisse sous les voix. */
   music?: MusicConfig;
+  /** Faux plafond le long d'un mur : voir SoffitConfig. */
+  soffit?: SoffitConfig;
   /** Salle en rotonde : voir RotundaConfig. */
   rotunda?: RotundaConfig;
   /** Vitrines à pièces de monnaie. */

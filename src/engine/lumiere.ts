@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import type { PlacedArtwork } from './artworks';
 import { clearHeight, coveOf, type Decor } from './decors';
 import { LANTERN_COLOR, lanternHeight } from './furniture';
-import type { Layout } from './layout';
+import { wallFrame, type Layout } from './layout';
 import { skylightOpening, sunDirection } from './lighting';
+import { alongWall, soffitOf, soffitSpots, underSoffit, SOFFIT_DEFAULTS } from './plafond';
 import { rotundaShape } from './rotonde';
 import type { RoomConfig } from './types';
 
@@ -204,7 +205,7 @@ export function roomContext(room: RoomConfig, decor: Decor, style: string): stri
   );
   // Le titre d'une vitrine n'éclaire rien : le changer ne demande pas de recalculer la lumière.
   const vitrines = room.vitrines?.map(({ title, ...vitrine }) => vitrine);
-  const extras = { counters: room.counters, cubes: room.cubes, rotunda: room.rotunda, vitrines };
+  const extras = { counters: room.counters, cubes: room.cubes, rotunda: room.rotunda, vitrines, soffit: room.soffit };
   const more = Object.values(extras).some((v) => v !== undefined) ? [extras] : [];
   return JSON.stringify([style, decor, artworks, room.benches ?? [], room.fountain ?? null, room.lanterns ?? [], ...more]);
 }
@@ -426,6 +427,14 @@ export const DEFAULT_BAKE: BakeSettings = { samples: 256, fill: 3.2, cove: 3, sk
 export const spotGain = (decor: Pick<Decor, 'light'>): number => 0.42 * decor.light.spots ** 3.2;
 /** Tache de soleil : ce qu'elle ajoute au sol, par rapport à la clarté du sol. */
 const SUN_GAIN = 0.75;
+/**
+ * Spots encastrés d'un faux plafond : ouverture de leur faisceau, en degrés, et force par rapport à l'éclairage
+ * d'ambiance, à surface égale. À 1, le sol reçoit sous le faux plafond la même lumière que sous le plafond haut.
+ * Le faisceau est large et fondu : plus serré (100°), il découpait des festons sombres en haut du mur voisin.
+ */
+const DOWNLIGHT = { angle: 140, blend: 1, radius: 0.08, gain: 1 };
+/** À puissance égale, une lampe ponctuelle de Blender rayonne π fois moins de lumière qu'une surface lumineuse. */
+const POINT_LAMP = Math.PI;
 /** Puissance d'une lanterne, en watts (unités de Blender), et taille de sa flamme. */
 const LANTERN_POWER = 95;
 const LANTERN_RADIUS = 0.1;
@@ -463,6 +472,7 @@ export function exportBakeScene(
 ): object {
   const targets = bakeTargets(group, room.id);
   const layout = layoutLightmap(targets, context);
+  const soffit = soffitOf(room, clearHeight(room, decor), plan.wallThickness);
   const chartOf = new Map<THREE.Object3D, number>();
   layout.charts.forEach((c, i) => c.meshes.forEach((mesh) => chartOf.set(mesh, i)));
   // Ce qui se trouve dans la salle, à ses portes, et alentour.
@@ -513,9 +523,25 @@ export function exportBakeScene(
     return colors;
   };
 
+  /** Vrai si le triangle qui commence au rang `start` est au-dessus du faux plafond, donc caché par lui. */
+  const hiddenAbove = (positions: number[], indices: number[], start: number) => {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = start; k < start + 3; k++) {
+      x += positions[indices[k] * 3] / 3;
+      y += positions[indices[k] * 3 + 1] / 3;
+      z += positions[indices[k] * 3 + 2] / 3;
+    }
+    if (y < soffit!.height + 0.02) return false;
+    // Un mur est à la limite du faux plafond : on juge un peu en dedans.
+    const { along, out } = alongWall(room, soffit!, plan.wallThickness, x, z);
+    return Math.abs(along) <= soffit!.length / 2 + 0.05 && out >= -0.05 && out <= soffit!.depthAt(Math.max(-soffit!.length / 2, Math.min(soffit!.length / 2, along))) - 0.02;
+  };
+
   group.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !o.visible || o.userData.lanterne) return;
+    if (!mesh.isMesh || !o.visible || o.userData.lanterne || o.userData.spotEncastre) return;
     box.setFromObject(mesh).getCenter(centre);
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     materials.forEach((material, slot) => {
@@ -531,7 +557,12 @@ export function exportBakeScene(
         const light: number[] = [];
         for (let k = 0; k < color.count; k++) light.push(round(color.getX(k)), round(color.getY(k)), round(color.getZ(k)));
         const uv1 = Array.from(mesh.geometry.attributes.uv1.array as ArrayLike<number>).map((x) => round(x, 6));
-        meshes.push({ role: 'bake', chart: chartOf.get(mesh), positions, indices, uv1, light, albedo: albedoOf(material) });
+        // Ce qu'un faux plafond cache (le plafond et le haut des murs, au-dessus de lui) ne se calcule pas : cette
+        // partie ne fait plus que fermer le volume, sans quoi la lumière qui s'y perd fausserait la clarté de la salle.
+        const hidden = soffit ? indices.filter((_, k) => hiddenAbove(positions, indices, k - (k % 3))) : [];
+        const seen = hidden.length ? indices.filter((_, k) => !hiddenAbove(positions, indices, k - (k % 3))) : indices;
+        meshes.push({ role: 'bake', chart: chartOf.get(mesh), positions, indices: seen, uv1, light, albedo: albedoOf(material) });
+        if (hidden.length) meshes.push({ role: 'occlude', positions, indices: hidden, albedo: albedoOf(material) });
       } else if (!o.userData.building) {
         // Mobilier, cadres, socles, sculptures de la salle.
         if (inside.containsPoint(centre)) occluder();
@@ -585,6 +616,8 @@ export function exportBakeScene(
       // Le projecteur pend au rail, à 1,50 m du mur, et vise le centre de l'œuvre. Sa lumière part
       // de 12 cm devant lui : le corps du projecteur ne lui fait pas d'ombre.
       const position = art.center.clone().addScaledVector(art.normal, 1.5).setY(top - 0.24);
+      // Sous un faux plafond, le projecteur est encastré dans sa sous-face.
+      if (underSoffit(room, soffit, plan.wallThickness, position.x, position.z)) position.setY(soffit!.height - 0.06);
       position.addScaledVector(art.center.clone().sub(position).normalize(), 0.12);
       const reach = position.distanceTo(art.center);
       const half = Math.max(art.config.width, art.config.height) / 2 + 0.35;
@@ -605,12 +638,40 @@ export function exportBakeScene(
   const cove = coveOf(room, decor);
   const inset = cove ? cove.inset + 0.3 : 0.6;
   const rotunda = rotundaShape(room);
-  const [ax, ad, ay] = rotunda ? [rotunda.radius * 1.3, rotunda.radius * 1.3, rotunda.wallHeight - 0.05] : [w - inset * 2, d - inset * 2, top - 0.05];
+  let [ax, ad, ay] = rotunda ? [rotunda.radius * 1.3, rotunda.radius * 1.3, rotunda.wallHeight - 0.05] : [w - inset * 2, d - inset * 2, top - 0.05];
+  let [areaX, areaZ] = [cx, cz];
+  const downlights: object[] = [];
+  if (soffit) {
+    // L'ambiance ne vient que du plafond haut : elle s'arrête, en moyenne, au bord du faux plafond.
+    const frame = wallFrame(room, soffit.config.wall, plan.wallThickness / 2);
+    const cut = Math.max(0, plan.wallThickness / 2 + soffit.mean + 0.15 - inset);
+    if (frame.normal.x !== 0) {
+      ax = Math.max(0.5, ax - cut);
+      areaX = cx + (frame.normal.x * cut) / 2;
+    } else {
+      ad = Math.max(0.5, ad - cut);
+      areaZ = cz + (frame.normal.z * cut) / 2;
+    }
+    // Sous lui, la lumière vient de ses spots encastrés : chacun éclaire la surface qui lui revient.
+    const spacing = soffit.config.spots ?? SOFFIT_DEFAULTS.spots;
+    const cone = (1 - Math.cos(THREE.MathUtils.degToRad(DOWNLIGHT.angle / 2))) / 2;
+    for (const [along, out] of soffitSpots(soffit)) {
+      const at = frame.center.clone().addScaledVector(frame.tangent, along).addScaledVector(frame.normal, out);
+      downlights.push({
+        position: [round(at.x), round(soffit.height - 0.03), round(at.z)],
+        angle: DOWNLIGHT.angle,
+        blend: DOWNLIGHT.blend,
+        radius: DOWNLIGHT.radius,
+        power: round((POINT_LAMP * DOWNLIGHT.gain * settings.fill * decor.light.level * spacing * spacing) / cone, 2),
+        color: [tint.r, tint.g, tint.b].map((x) => round(x)),
+      });
+    }
+  }
   const areas = sky
     ? []
     : [
         {
-          position: [cx, round(ay), cz],
+          position: [round(areaX), round(ay), round(areaZ)],
           size: [round(ax), round(ad)],
           power: round(settings.fill * decor.light.level * ax * ad, 2),
           color: [tint.r, tint.g, tint.b].map((x) => round(x)),
@@ -667,6 +728,8 @@ export function exportBakeScene(
     spots,
     areas,
     points,
+    // Les spots encastrés ne figurent que s'il y en a : la scène d'une salle sans faux plafond reste la même.
+    ...(downlights.length ? { downlights } : {}),
     sun,
   };
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { coveOf, objectLight, type Decor } from './decors';
+import { clearHeight, coveOf, objectLight, type Decor } from './decors';
 import { WALLS, wallFrame, type Layout, type WallFrame } from './layout';
 import { MAX_LIGHT, colorAt, doorSpill, roomLight, skylightOpening, sunPatch, type RoomLight } from './lighting';
+import { SPOT_RADIUS, discs, soffitFascia, soffitOf, soffitSpots, soffitUnderside } from './plafond';
 import type { Quality } from './quality';
 import type { Style } from './styles';
 import {
@@ -58,6 +59,8 @@ export interface Building {
 const SKYLIGHT_WELL = 0.7;
 /** Traverses fines d'une verrière (`bars: 'fine'`) : largeur et hauteur, en mètres. */
 const FINE_BARS: [number, number] = [0.022, 0.045];
+/** Clarté de la retombée d'un faux plafond, par rapport à celle que lui donnerait la formule d'éclairage. */
+const FASCIA_SHADE = 0.9;
 const noRaycast = () => {};
 
 /** Positions des sommets le long d'une longueur : serrées près des bords, où la lumière varie vite. */
@@ -122,14 +125,19 @@ const point = new THREE.Vector3();
 const normal = new THREE.Vector3();
 const shade: [number, number, number] = [0, 0, 0];
 
-/** Inscrit dans les sommets d'une surface la lumière qu'elle reçoit (moyenne des salles données). */
-function bake(mesh: THREE.Mesh, lights: RoomLight[]) {
+/**
+ * Inscrit dans les sommets d'une surface la lumière qu'elle reçoit (moyenne des salles données).
+ * Une surface plane est tournée vers +Z dans son repère ; une surface courbe (`curved`) donne la direction de chaque sommet.
+ */
+function bake(mesh: THREE.Mesh, lights: RoomLight[], curved = false, gain = 1) {
   mesh.updateWorldMatrix(true, false);
   const pos = mesh.geometry.attributes.position;
   const color = mesh.geometry.attributes.color;
+  const facing = curved ? mesh.geometry.attributes.normal : null;
   normal.set(0, 0, 1).transformDirection(mesh.matrixWorld);
   for (let i = 0; i < pos.count; i++) {
     point.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (facing) normal.fromBufferAttribute(facing, i).transformDirection(mesh.matrixWorld);
     let r = 0;
     let g = 0;
     let b = 0;
@@ -139,7 +147,7 @@ function bake(mesh: THREE.Mesh, lights: RoomLight[]) {
       g += shade[1];
       b += shade[2];
     }
-    color.setXYZ(i, r / lights.length, g / lights.length, b / lights.length);
+    color.setXYZ(i, (r * gain) / lights.length, (g * gain) / lights.length, (b * gain) / lights.length);
   }
   color.needsUpdate = true;
 }
@@ -151,7 +159,7 @@ export function buildBuilding(museum: MuseumConfig, layout: Layout, style: Style
   const walls = new Map<string, { holder: THREE.Group; frame: WallFrame }>();
   const lights = new Map(museum.rooms.map((r) => [r.id, roomLight(r, layout.wallThickness, decors.get(r.id)!)]));
   /** Surfaces à éclairer une fois tout le bâtiment assemblé. */
-  const pending: { mesh: THREE.Mesh; lights: RoomLight[] }[] = [];
+  const pending: { mesh: THREE.Mesh; lights: RoomLight[]; curved?: boolean; gain?: number }[] = [];
   const lit = (mesh: THREE.Mesh, ...roomLights: RoomLight[]) => {
     pending.push({ mesh, lights: roomLights });
     return mesh;
@@ -208,6 +216,7 @@ export function buildBuilding(museum: MuseumConfig, layout: Layout, style: Style
     floor.userData.lumiere = room.id;
     group.add(floor);
     buildCeiling(room, decor);
+    buildSoffit(room, decor);
     buildSunPatch(room);
 
     const wallMat = wallMaterial(decor);
@@ -386,6 +395,49 @@ export function buildBuilding(museum: MuseumConfig, layout: Layout, style: Style
     if (intoB) b.extra.push(intoB);
   }
 
+  /** Faux plafond : sa sous-face, la retombée qui suit son bord libre, et ses spots encastrés. */
+  function buildSoffit(room: RoomConfig, decor: Decor) {
+    const soffit = soffitOf(room, clearHeight(room, decor), layout.wallThickness);
+    if (!soffit) return;
+    const light = lights.get(room.id)!;
+    const frame = wallFrame(room, soffit.config.wall, half);
+    const holder = new THREE.Group();
+    holder.position.copy(frame.center);
+    holder.rotation.y = frame.rotY;
+    group.add(holder);
+    const color = soffit.config.color ?? decor.colors.ceiling;
+    const material = once(`faux-plafond:${color}`, () => litMaterial(color));
+    // La sous-face est une surface de la salle comme une autre : elle reçoit la lumière précalculée.
+    const under = lit(new THREE.Mesh(soffitUnderside(soffit), material), light);
+    under.rotation.x = Math.PI / 2;
+    under.position.y = soffit.height;
+    under.name = 'faux-plafond';
+    under.userData.lumiere = room.id;
+    // La retombée monte jusqu'au plafond de la salle : rien ne se voit entre elle et lui, même derrière une gorge.
+    const fascia = new THREE.Mesh(soffitFascia(soffit, room.size[1] - soffit.height), material);
+    fascia.position.y = soffit.height;
+    fascia.name = 'retombée';
+    // Elle ne reçoit pas la lumière précalculée : un peu plus sombre que la sous-face, elle dessine le bord en courbe.
+    pending.push({ mesh: fascia, lights: [light], curved: true, gain: FASCIA_SHADE });
+    holder.add(under, fascia);
+    const places = soffitSpots(soffit);
+    if (places.length) {
+      // Chaque spot : une collerette, et sa lampe, toujours allumée.
+      // La collerette est de la teinte du faux plafond, à peine plus sombre : elle ne fait pas tache sur lui.
+      const trim = new THREE.Mesh(discs(places, SPOT_RADIUS.trim), once(`collerette:${color}`, () => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.8 * objectLight(decor)), toneMapped: false })));
+      const lamp = new THREE.Mesh(discs(places, SPOT_RADIUS.lamp), once(`spot:${decor.light.tint}`, () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#fffaf0').multiply(new THREE.Color(decor.light.tint)), toneMapped: false })));
+      for (const [mesh, gap] of [[trim, 0.003], [lamp, 0.005]] as const) {
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.y = soffit.height - gap;
+        mesh.raycast = noRaycast;
+        // Ni l'un ni l'autre ne compte dans le calcul de la lumière : la lumière des spots y est donnée à part.
+        mesh.userData.spotEncastre = room.id;
+        holder.add(mesh);
+      }
+      lamp.name = 'spots-encastrés';
+    }
+  }
+
   function buildCeiling(room: RoomConfig, decor: Decor) {
     const [w, h, d] = room.size;
     const light = lights.get(room.id)!;
@@ -498,7 +550,7 @@ export function buildBuilding(museum: MuseumConfig, layout: Layout, style: Style
     group.add(mesh);
   }
 
-  for (const { mesh, lights: roomLights } of pending) bake(mesh, roomLights);
+  for (const { mesh, lights: roomLights, curved, gain } of pending) bake(mesh, roomLights, curved, gain);
   // Tout ce qui précède appartient au bâtiment ; les œuvres et le mobilier viendront s'y ajouter.
   group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.userData.building = true;

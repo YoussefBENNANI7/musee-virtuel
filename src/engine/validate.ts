@@ -1,4 +1,4 @@
-import { DECORS, coveOf, isDecorId, resolveDecor, type Decor } from './decors';
+import { DECORS, clearHeight, coveOf, isDecorId, resolveDecor, type Decor } from './decors';
 import { frameMargin } from './accrochage';
 import { FRAMES, isFrameId } from './cadres';
 import { FOUNTAIN_RADIUS } from './fontaine';
@@ -8,6 +8,7 @@ import { LETTERING, lineHeight } from './lettrage';
 import { isStyleId, type Style } from './styles';
 import type { ArtworkConfig, L10n, MuseumConfig, RoomConfig, WallId } from './types';
 import { SLOTS, VITRINE_RADIUS } from './vitrines';
+import { soffitOf, underSoffit } from './plafond';
 import { rotundaShape } from './rotonde';
 
 /**
@@ -191,6 +192,26 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
       else if (Math.min(w, d) - (half + cove.inset) * 2 < 1) error(where, 'plafond flottant : gorge trop large pour la taille de la salle');
       else if (h - cove.drop < 2.4) error(where, 'plafond flottant : trop bas (minimum 2,4 m sous le panneau)');
     }
+    if (room.soffit !== undefined) {
+      const soffit = room.soffit;
+      const depths = Array.isArray(soffit?.depth) ? soffit.depth : [soffit?.depth];
+      if (!WALLS.includes(soffit?.wall)) error(where, 'faux plafond : mur inconnu (north, south, east ou west)');
+      else if (round) error(where, 'faux plafond : une rotonde n\'en reçoit pas');
+      else if (!(depths.length >= 1 && depths.length <= 8 && depths.every((v) => typeof v === 'number' && v >= 0.4))) {
+        error(where, 'faux plafond : avancée invalide (une à huit valeurs, de 0,4 m au moins)');
+      } else {
+        // Largeur de la salle en face du mur : le faux plafond en laisse au moins un mètre à découvert.
+        const across = (soffit.wall === 'north' || soffit.wall === 'south' ? d : w) - half * 2;
+        const deepest = Math.max(...(depths as number[]));
+        const under = clearHeight(room, resolveDecor(style, room)) - (soffit.drop ?? 0.6);
+        if (deepest > across - 1) error(where, 'faux plafond : il couvrirait presque toute la salle (laissez au moins 1 m à découvert)');
+        if (room.ceiling?.type === 'skylight' && deepest > (room.ceiling.margin ?? 1.2) - half - 0.05) error(where, 'faux plafond : il passerait sous la verrière (avancée à réduire, ou marge de la verrière à agrandir)');
+        if (soffit.drop !== undefined && !(soffit.drop >= 0.2)) error(where, 'faux plafond : retombée trop faible (minimum 0,2 m)');
+        else if (under < 2.4) error(where, 'faux plafond : trop bas (minimum 2,4 m sous sa sous-face)');
+      }
+      if (soffit?.color !== undefined && !isColor(soffit.color)) error(where, `faux plafond : couleur invalide : "${soffit.color}" (attendu : "#rrggbb")`);
+      if (soffit?.spots !== undefined && !(soffit.spots === 0 || (soffit.spots >= 0.6 && soffit.spots <= 5))) error(where, 'faux plafond : écart des spots invalide (0 pour aucun, sinon de 0,6 à 5 m)');
+    }
   }
   for (let i = 0; i < rooms.length; i++) {
     for (let j = i + 1; j < rooms.length; j++) {
@@ -225,6 +246,18 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
   const layout = buildLayout({ ...museum, rooms, doors }, { wallThickness: style.wallThickness, doorHeight: style.doorHeight });
   for (const door of layout.deadEnds) {
     error(`Porte de "${door.room}" (mur ${door.wall})`, 'ne débouche sur aucune salle voisine');
+  }
+  // Une porte ne monte pas plus haut que le faux plafond sous lequel elle s'ouvre.
+  for (const room of rooms) {
+    const soffit = soffitFor(room, resolveDecor(style, room), style.wallThickness);
+    if (!soffit) continue;
+    for (const passage of layout.passages) {
+      if (!passage.rooms.includes(room)) continue;
+      // Un point juste derrière la porte, du côté de cette salle.
+      const side = passage.rooms[0] === room ? 1 : -1;
+      const at = passage.center.clone().addScaledVector(passage.normal, side * (half + 0.1));
+      if (underSoffit(room, soffit, style.wallThickness, at.x, at.z) && passage.height > soffit.height - 0.05) error(`Salle "${room.id}"`, 'faux plafond : une porte monte plus haut que lui');
+    }
   }
 
   // --- Départ et accessibilité -------------------------------------------------
@@ -348,6 +381,15 @@ function checkDecor(room: RoomConfig, where: string, error: Report) {
 /** Demi-largeur occupée sur le mur par un tableau, son passe-partout et son cadre. */
 const framedHalfWidth = (art: Extract<ArtworkConfig, { type: 'painting' }>, decor: Decor) => art.width / 2 + frameMargin(art, decor);
 
+/** Faux plafond d'une salle, s'il est assez bien décrit pour être construit (ses erreurs sont signalées avec la salle). */
+function soffitFor(room: RoomConfig, decor: Decor, wallThickness: number) {
+  const soffit = room.soffit;
+  if (!soffit || !WALLS.includes(soffit.wall) || rotundaShape(room)) return null;
+  const depths = Array.isArray(soffit.depth) ? soffit.depth : [soffit.depth];
+  if (!depths.length || !depths.every((v) => typeof v === 'number' && v > 0)) return null;
+  return soffitOf(room, clearHeight(room, decor), wallThickness);
+}
+
 function checkPainting(
   art: Extract<ArtworkConfig, { type: 'painting' }>,
   room: RoomConfig,
@@ -373,6 +415,13 @@ function checkPainting(
   const centerY = art.y ?? ART_CENTER_Y;
   if (art.y !== undefined && !(art.y > 0)) error(where, 'hauteur d\'accrochage invalide');
   if (centerY + art.height / 2 + margin > room.size[1] - 0.1) error(where, 'trop haute pour le plafond de la salle');
+  // Sous un faux plafond, la hauteur disponible est celle de sa sous-face.
+  const soffit = soffitFor(room, decor, layout.wallThickness);
+  if (soffit) {
+    const frame = wallFrame(room, art.wall, layout.wallThickness / 2);
+    const at = frame.center.clone().addScaledVector(frame.tangent, art.offset).addScaledVector(frame.normal, 0.1);
+    if (underSoffit(room, soffit, layout.wallThickness, at.x, at.z) && centerY + art.height / 2 + margin > soffit.height - 0.05) error(where, 'trop haute pour le faux plafond de la salle');
+  }
   // Un objet sans cadre peut descendre presque jusqu'au sol, comme une porte ; un tableau, non.
   if (centerY - art.height / 2 - margin < (art.frameless ? 0.03 : 0.2)) error(where, 'trop haute : elle toucherait le sol');
 

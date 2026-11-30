@@ -238,6 +238,8 @@ def main():
     # changent pas, un réglage de chaleur, d'exposition ou de force des faisceaux se refait en secondes.
     lit = {"rendu": RENDER, **{k: data.get(k) for k in ("meshes", "areas", "points", "sun", "samples", "atlas")}}
     lit["spots"] = [{k: v for k, v in s.items() if k != "probe"} for s in data.get("spots", [])]
+    if data.get("downlights"):
+        lit["downlights"] = data["downlights"]
     key = hashlib.sha1(json.dumps(lit, sort_keys=True).encode()).hexdigest()
     passes = None
     if cache_path and os.path.exists(cache_path):
@@ -345,6 +347,16 @@ def render(data, width, height, samples):
         light.energy = p["power"]
         light.shadow_soft_size = p.get("radius", 0.1)
         light.color = p.get("color", (1, 1, 1))
+        base_lamps.append(obj)
+    # Spots encastrés d'un faux plafond : ils éclairent droit vers le sol, et font partie de l'éclairage de base.
+    for i, s in enumerate(data.get("downlights", [])):
+        light, obj = lamp("SPOT", f"spot-encastre-{i}", s["position"])
+        light.energy = s["power"]
+        light.spot_size = math.radians(s["angle"])
+        light.spot_blend = s.get("blend", 0.9)
+        light.shadow_soft_size = s.get("radius", 0.05)
+        light.color = s.get("color", (1, 1, 1))
+        look_at(obj, to_blender(s["position"][0], s["position"][1] - 1, s["position"][2]))
         base_lamps.append(obj)
     sun = data.get("sun")
     if sun:
