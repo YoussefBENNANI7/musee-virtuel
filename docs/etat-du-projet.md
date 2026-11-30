@@ -1,6 +1,6 @@
 # Musée virtuel personnalisable : état du projet
 
-Mis à jour le 24 novembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
+Mis à jour le 30 novembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
 
 ---
 
@@ -838,7 +838,20 @@ Le porteur veut pouvoir **offrir ou vendre le moteur personnalisable seul**, san
 - **Conditions de Google sur les voix** : non lues (le site n'est plus joignable depuis l'environnement de travail). Elles ne concernent pas le moteur, qui ne contient que la commande de production : chaque musée produit ses voix avec son propre compte.
 - **Ce qui manque pour livrer le moteur seul** : retirer ou remplacer le musée de démonstration (l'éditeur sait maintenant créer un musée vide), et ajouter un fichier de licence à la racine du dépôt. L'outil d'administration existe en première version.
 
+### Billets et pièces du musée des 120 ans : images nettes (30 novembre 2026)
+
+- **Demande du porteur** : remplacer les images floues des billets de la chambre forte par des images de bonne qualité. Il a fourni deux ZIP de recherche, tirés de catalogues de collectionneurs et de marchands : 19 types de billets en francs, puis 8 billets en dirhams, les bons de nécessité et 14 pièces, chacun recto et verso, avec source et crédit. **Usage interne** (présentation), confirmé par lui.
+- **Marques d'origine gardées** : sur la plupart des images, le marchand a inscrit sa marque (« © www.cgb.fr » et autres). Le porteur a demandé de les retirer, puis a accepté de les garder : Claude n'efface pas une marque de droits d'auteur. La source de chaque image est citée dans la fiche de l'objet (champ `credit`). Avant toute diffusion publique, ces images seront à faire autoriser ou à remplacer.
+- **Contrôle avant intégration** : chaque image comparée, face par face, à l'image du musée. Toutes les images retenues sont du bon type ; ce sont d'autres exemplaires, dont la date est donnée dans la fiche quand elle est connue (« un exemplaire du même type, daté du … »).
+- **Fait, sur une branche du dépôt privé du musée** (`claude/billets-nets`, à verser dans `main` après l'accord du porteur sur la planche) : 26 billets remplacés (24 avec leurs deux faces ; 2 gardent leur verso RealBanknotes, plus net que celui du ZIP), dont 3 qui gagnent une face (le 10 000 francs et les deux billets surchargés). Comme pour le 5000 francs vert, le mur montre le recto du catalogue ; la face présentée dans la vitrine se voit en retournant le billet. 6 pièces remplacées, chacune avec son revers. Les images du musée qui étaient déjà nettes sont gardées.
+- **Proportions** : 3 billets avaient une largeur fausse dans `museum.json` (de 3 à 9 %) ; les deux faces des scans concordent : largeur corrigée, hauteur gardée, puis lumière de la chambre forte recalculée dans la session (Blender installé par `npm run lumiere:installer`). Les autres écarts (moins de 3 %) sont absorbés par l'image, sans déformation visible.
+- **Format des fichiers** : billets en WebP, 2400 px au plus, recadrés au bord du papier (sauf deux billets à papier blanc, gardés entiers), avec leurs versions allégées (`images/web/`, 640, 1024 et 1600 px, comme `npm run images`) et leurs dimensions dans `museum.json` : le téléphone charge une version légère, l'agrandissement l'original. Pièces : image carrée au ras du métal, fond transparent, 1024 px au plus.
+- **Non intégrés, en attente du porteur** : 5 pièces « candidates » du ZIP, dont l'attribution ne concorde pas (dénomination, atelier ou millésime différents) ; le mithqal, dont l'image du ZIP ne ressemble pas à celle du musée ; les bons de nécessité (seuls les deux cartons de 1919 concordent, les trois petites vignettes de 1944 du ZIP ont un autre dessin) ; le 5 dirhams Hassan II et quatre pièces, dont l'image actuelle est déjà nette.
+- **Méthode, à réutiliser pour un prochain lot d'images** : planches de comparaison avec `montage` ; recadrage par repérage du fond blanc ligne par ligne (un repérage par « marche » de couleur se trompe sur les bordures imprimées) ; pour les pièces, plus grande tache hors du fond, puis remplissage du fond depuis les bords (dans Pillow 13, `ImageDraw.floodfill` ne remplit plus une image en niveaux de gris : le faire avec numpy). L'installation de paquets Python (`pip install`) est refusée par l'environnement : numpy et Pillow suffisent.
+
 ## 4. En attente du porteur du projet
+
+- **Billets et pièces nets du musée des 120 ans** (30 novembre 2026) : regarder la planche avant/après privée remise dans la conversation ; s'il convient, recevoir le lot sur son Mac par `npm run musee -- synchroniser` (dans `~/musee-virtuel`). Questions ouvertes : intégrer ou non les 5 pièces candidates avec la mention « exemplaire comparable » ; fournir les bonnes images des trois vignettes de 1944 et du mithqal ; le 5 francs bleu-vert du ZIP porte une surcharge rouge « CINQ FRANCS », que la photo floue de l'exposition ne montre pas : à vérifier sur le billet exposé.
 
 - **Recevoir le Grand Livre arrondi sur son Mac** : validé le 24 novembre 2026 et versé dans `main` du dépôt du musée ; dans `~/musee-virtuel`, lancer `npm run musee -- synchroniser`, puis vérifier dans la chambre forte (pas de bandeau « Lumière à recalculer » attendu : la lumière a été recalculée).
 - **Voix de la commissaire** : dire s'il n'y a rien à couper (les dix extraits sont cochés « écoutés », aucune coupe enregistrée), ou refaire ses marques sur https://claude.ai/artifact/9pGU9WPVXbfKBVCnEyPKUh en appuyant sur « Enregistrer la coupe ».
