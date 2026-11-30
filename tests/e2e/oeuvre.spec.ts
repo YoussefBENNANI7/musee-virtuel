@@ -213,6 +213,37 @@ test('une pièce à deux faces se retourne dans son examen, au bouton comme au c
   expect(errors).toEqual([]);
 });
 
+test('une pièce dont la photo est détourée prend la silhouette de son flan, et sa tranche la teinte de son métal', async ({ page }) => {
+  /** Largeur et hauteur de la face exposée, en fractions du diamètre annoncé, et lumière propre de la tranche. */
+  const shape = () =>
+    page.evaluate(() => {
+      const art = (window as any).__museum.world.artworks.find((a: any) => a.config.id === 'piece');
+      const [rim, face] = art.shape.children;
+      face.geometry.computeBoundingBox();
+      const { min, max } = face.geometry.boundingBox;
+      const glow = rim.material.emissive;
+      return { width: (max.x - min.x) / art.config.height, height: (max.y - min.y) / art.config.height, glow: glow.r + glow.g + glow.b };
+    });
+  // Photo pleine, sans transparence : un disque, à la tranche de métal poli.
+  let errors = await openMuseum(page, { museum: withCoin(false) });
+  await page.waitForFunction(() => (window as any).__museum.world.artworks.every((a: any) => a.ready));
+  const disc = await shape();
+  expect(disc.width).toBeCloseTo(disc.height, 3);
+  expect(disc.width).toBeGreaterThan(0.9);
+  expect(disc.glow).toBe(0);
+  expect(errors).toEqual([]);
+
+  // Photo détourée d'un flan ovale, plus large que haut : la pièce en prend la forme.
+  const cutOut = readFileSync(fileURLToPath(new URL('../fixtures/piece-detouree.png', import.meta.url)));
+  errors = await openMuseum(page, { museum: withCoin(false), images: { 'piece.webp': cutOut } });
+  await page.waitForFunction(() => (window as any).__museum.world.artworks.every((a: any) => a.ready));
+  const oval = await shape();
+  expect(oval.width).toBeGreaterThan(0.9);
+  expect(oval.height / oval.width).toBeCloseTo(0.7, 1);
+  expect(oval.glow).toBeGreaterThan(0.3);
+  expect(errors).toEqual([]);
+});
+
 test('une pièce sans revers ne se retourne pas ; la vue simplifiée montre les faces d’une pièce', async ({ page }) => {
   const errors = await openMuseum(page, { museum: withCoin(false) });
   await clickCoin(page, 'piece');

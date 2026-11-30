@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { luminance, reliefNormals, soften } from '../../src/engine/relief';
+import { faceHeights, luminance, reliefNormals, soften } from '../../src/engine/relief';
 
 describe('relief d’une pièce, déduit de sa photo', () => {
   it('lit la clarté de chaque pixel, de 0 à 1', () => {
@@ -39,5 +39,18 @@ describe('relief d’une pièce, déduit de sa photo', () => {
     expect(reliefNormals(versLeBas, 3, 3, 10)[centre + 1]).toBeGreaterThan(150);
     // Plus de vigueur, plus de pente.
     expect(reliefNormals(pente, 3, 3, 30)[centre]).toBeLessThan(normales[centre]);
+  });
+  it('autour d’une photo détourée, la hauteur prolonge celle du bord : pas de marche autour de la pièce', () => {
+    // Une bande de métal clair au milieu d'une image transparente.
+    const size = 16;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 4; x < 12; x++) pixels.set([200, 200, 200, 255], (y * size + x) * 4);
+    const hauteurs = faceHeights(pixels, size, size, 2);
+    const clair = 200 / 255;
+    for (const h of hauteurs) expect(h).toBeCloseTo(clair, 2);
+    // Une photo opaque est lue comme avant : sa clarté, adoucie.
+    const opaque = new Uint8ClampedArray(size * size * 4).map((_, i) => (i % 4 === 3 ? 255 : (i >> 2) % 2 ? 255 : 0));
+    const attendu = soften(luminance(opaque, size * size), size, size, 2);
+    expect([...faceHeights(opaque, size, size, 2)].map((v) => v.toFixed(5))).toEqual([...attendu].map((v) => v.toFixed(5)));
   });
 });

@@ -41,6 +41,31 @@ export function soften(values: Float32Array, width: number, height: number, radi
 }
 
 /**
+ * Hauteurs d'une face, à partir de sa photo (pixels RVBA) : sa clarté, adoucie sur un rayon de `radius` points.
+ * Seul le métal compte. Autour d'une photo détourée, la hauteur prolonge celle du bord : sans cela, le passage
+ * du métal au transparent graverait une marche tout autour de la pièce.
+ */
+export function faceHeights(pixels: ArrayLike<number>, width: number, height: number, radius: number): Float32Array {
+  const count = width * height;
+  const clarity = luminance(pixels, count);
+  const opacity = new Float32Array(count);
+  let sum = 0;
+  let weight = 0;
+  for (let i = 0; i < count; i++) {
+    opacity[i] = pixels[i * 4 + 3] / 255;
+    clarity[i] *= opacity[i];
+    sum += clarity[i];
+    weight += opacity[i];
+  }
+  const mean = weight > 0 ? sum / weight : 0;
+  const metal = soften(clarity, width, height, radius);
+  const share = soften(opacity, width, height, radius);
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i++) out[i] = share[i] > 0.02 ? metal[i] / share[i] : mean;
+  return out;
+}
+
+/**
  * Carte de normales (RVBA, 0 à 255) d'un relief donné par sa hauteur. `strength` règle sa vigueur.
  * Convention de three.js : rouge vers la droite, vert vers le haut de l'image, bleu vers le visiteur.
  */
@@ -72,7 +97,7 @@ export function reliefTexture(image: CanvasImageSource, size = 512, strength = 1
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0, size, size);
   const data = context.getImageData(0, 0, size, size);
-  const heights = soften(luminance(data.data, size * size), size, size, 4);
+  const heights = faceHeights(data.data, size, size, 4);
   data.data.set(reliefNormals(heights, size, size, strength));
   context.putImageData(data, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);

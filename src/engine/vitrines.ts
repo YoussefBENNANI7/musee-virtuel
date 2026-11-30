@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { litColor, type ArtworkContext, type PlacedArtwork } from './artworks';
 import { objectLight, type Decor } from './decors';
 import { groundShadow } from './furniture';
+import { coinGeometry, mirrorOutline, readCoinPhoto, regularOutline } from './monnaie';
 import { lightBeam } from './rotonde';
 import { reliefTexture } from './relief';
 import { poolTexture } from './textures';
@@ -36,6 +37,11 @@ const METALS: Record<CoinMetal, { color: string; roughness: number }> = {
  * et la pièce prend l'air d'un papier d'aluminium froissé (essais du 21 novembre 2026).
  */
 const RELIEF = { metal: 0.22, depth: 0.8, glints: 0.4 };
+/**
+ * Tranche d'une pièce dont la photo est détourée : part de la teinte de la photo qu'elle montre d'elle-même, part de
+ * métal qui reflète la salle, force de ces reflets. `roughness` : grain ajouté à celui du métal, pour toutes les pièces.
+ */
+const EDGE = { glow: 0.6, metal: 0.4, glints: 0.7, roughness: 0.12 };
 /** Inclinaison des pièces vers le visiteur, en radians : couchées à plat, on ne les verrait pas. */
 const TILT = 0.5;
 /** Grossissement des pièces dans leur vitrine : 1 = taille réelle, choix du porteur (18 novembre 2026). */
@@ -92,7 +98,7 @@ export function placeCoin(cfg: SculptureConfig, room: RoomConfig, holder: THREE.
   const metal = METALS[model.metal] ?? METALS.bronze;
   // Une pièce reste en pleine lumière, même dans une salle tamisée : c'est elle qu'on vient voir.
   const light = Math.min(1, 0.55 + 0.45 * objectLight(decor));
-  const edgeMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color(metal.color).multiplyScalar(light * 0.7), metalness: 0.9, roughness: metal.roughness, envMap: ctx.env, envMapIntensity: 1.1 });
+  const edgeMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color(metal.color).multiplyScalar(light * 0.7), metalness: 0.9, roughness: metal.roughness + EDGE.roughness, envMap: ctx.env, envMapIntensity: 1.1 });
   // Une face est montrée dans les couleurs de sa photo, comme un tableau : la photo est sa propre lumière, que l'éclairage
   // de la salle ne change pas. En attendant l'image, elle a la teinte du métal.
   const faceMaterial = () =>
@@ -101,7 +107,21 @@ export function placeCoin(cfg: SculptureConfig, room: RoomConfig, holder: THREE.
    * Habille une face de sa photo. Sur un appareil qui le permet, s'y ajoute un relief déduit de la photo : de fins
    * reflets de métal, qui bougent quand le visiteur tourne autour de la pièce.
    */
-  const dress = (material: THREE.MeshStandardMaterial, texture: THREE.Texture) => {
+  const dress = (material: THREE.MeshStandardMaterial, texture: THREE.Texture, side: 'front' | 'back') => {
+    // Une photo détourée donne à la pièce sa vraie silhouette, et à sa tranche la teinte de son métal.
+    const photo = readCoinPhoto(texture.image as CanvasImageSource);
+    if (photo.outline) {
+      outlines[side] = photo.outline;
+      shape();
+    }
+    if (photo.tint && (side === 'front' || !outlines.front)) {
+      // Comme la face, la tranche est d'abord sa propre lumière, dans la teinte de la photo ; les reflets de la salle s'y ajoutent.
+      edgeMaterial.emissive.setRGB(...photo.tint, THREE.SRGBColorSpace).multiplyScalar(EDGE.glow);
+      edgeMaterial.color.setRGB(...photo.tint, THREE.SRGBColorSpace).multiplyScalar(EDGE.metal);
+      edgeMaterial.envMapIntensity = EDGE.glints;
+      edgeMaterial.toneMapped = false;
+      edgeMaterial.needsUpdate = true;
+    }
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = ctx.quality.anisotropy;
     material.emissiveMap = texture;
@@ -117,26 +137,26 @@ export function placeCoin(cfg: SculptureConfig, room: RoomConfig, holder: THREE.
     material.needsUpdate = true;
   };
   const front = faceMaterial();
-  const thickness = Math.max(0.0018, radius * 0.11);
-  const coin = new THREE.Group();
-  // Une monnaie carrée est une plaquette ; les autres sont des disques.
-  const rim = model.square
-    ? new THREE.Mesh(new THREE.BoxGeometry(radius * 2, radius * 2, thickness), edgeMaterial)
-    : new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 64), edgeMaterial);
-  if (!model.square) rim.rotation.x = Math.PI / 2;
-  rim.position.z = -thickness / 2;
-  const faceGeometry = model.square ? new THREE.PlaneGeometry(radius * 1.97, radius * 1.97) : new THREE.CircleGeometry(radius * 0.985, 64);
-  const face = new THREE.Mesh(faceGeometry, front);
-  face.position.z = 0.0003;
-  coin.add(rim, face);
-  // L'autre face, quand sa photo est donnée : on la découvre en tournant autour de la pièce.
   const backMaterial = model.coinBack ? faceMaterial() : null;
-  if (backMaterial) {
-    const back = new THREE.Mesh(faceGeometry, backMaterial);
-    back.rotation.y = Math.PI;
-    back.position.z = -thickness - 0.0003;
-    coin.add(back);
-  }
+  // L'or se frappe en flans minces ; l'argent et le bronze sont plus épais.
+  const thickness = Math.max(0.001, radius * (model.metal === 'gold' ? 0.085 : 0.105));
+  const coin = new THREE.Group();
+  // La tranche, la face exposée, l'autre face : sans photo du revers, celle-ci est de métal nu.
+  const rim = new THREE.Mesh(undefined, edgeMaterial);
+  const face = new THREE.Mesh(undefined, front);
+  const back = new THREE.Mesh(undefined, backMaterial ?? edgeMaterial);
+  // Le contour de chaque face : lu sur sa photo quand elle est détourée ; d'ici là, un disque, ou un carré pour un qirat.
+  const outlines: { front: Float32Array | null; back: Float32Array | null } = { front: null, back: null };
+  const shape = () => {
+    const ahead = outlines.front ?? (outlines.back ? mirrorOutline(outlines.back) : regularOutline(Boolean(model.square)));
+    const geometry = coinGeometry(ahead, outlines.back ?? mirrorOutline(ahead), radius, thickness);
+    for (const [mesh, part] of [[rim, geometry.rim], [face, geometry.face], [back, geometry.back]] as const) {
+      mesh.geometry.dispose();
+      mesh.geometry = part;
+    }
+  };
+  shape();
+  coin.add(rim, face, back);
   coin.rotation.x = -TILT;
   coin.position.set(slot.x, top + radius * Math.cos(TILT) + 0.002, slot.z + 0.02);
   art.add(cube, card, coin);
@@ -158,7 +178,7 @@ export function placeCoin(cfg: SculptureConfig, room: RoomConfig, holder: THREE.
   new THREE.TextureLoader().load(
     new URL(model.coin, ctx.base).href,
     (texture) => {
-      dress(front, texture);
+      dress(front, texture, 'front');
       placed.ready = true;
       ctx.onLoad();
     },
@@ -169,7 +189,7 @@ export function placeCoin(cfg: SculptureConfig, room: RoomConfig, holder: THREE.
     new THREE.TextureLoader().load(
       new URL(model.coinBack, ctx.base).href,
       (texture) => {
-        dress(backMaterial, texture);
+        dress(backMaterial, texture, 'back');
         ctx.onLoad();
       },
       undefined,
