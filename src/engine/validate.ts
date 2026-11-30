@@ -25,6 +25,7 @@ const PAINTING_GENERATORS = ['geometric', 'fields', 'lines', 'circles', 'mosaic'
 const SCULPTURE_GENERATORS = ['knot', 'blob', 'rings', 'stack', 'ribbon'];
 const SCULPTURE_MATERIALS = ['bronze', 'marble', 'patina', 'lacquer'];
 const COIN_METALS = ['gold', 'silver', 'bronze'];
+const ROTUNDA_PARTS = ['doors', 'joints', 'panelling', 'base', 'niche', 'lattice'];
 const FLOORINGS = ['concrete', 'parquet', 'chevron', 'stone', 'zellige'];
 const WALL_FINISHES = ['paint', 'limewash'];
 const BASEBOARDS = ['skirting', 'shadow-gap', 'none'];
@@ -105,10 +106,15 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
       if (music?.credit !== undefined) translated(where, 'mention de la musique', music.credit);
     }
     if (room.rotunda && round) {
-      for (const key of ['dome', 'safes'] as const) {
+      for (const [key, max] of [['dome', 1.5], ['safes', 2]] as const) {
         const value = room.rotunda[key];
-        if (value !== undefined && !(value >= 0 && value <= 1)) error(where, `rotonde : "${key}" invalide (entre 0 et 1)`);
+        if (value !== undefined && !(value >= 0 && value <= max)) error(where, `rotonde : "${key}" invalide (entre 0 et ${String(max).replace('.', ',')})`);
       }
+      for (const [part, color] of Object.entries(room.rotunda.palette ?? {})) {
+        if (!ROTUNDA_PARTS.includes(part)) error(where, `rotonde : matière inconnue dans "palette" : "${part}" (${ROTUNDA_PARTS.join(', ')})`);
+        else if (!isColor(color)) error(where, `rotonde : couleur invalide pour "${part}" : "${color}" (attendu : "#rrggbb")`);
+      }
+      if (room.rotunda.labelsBelow !== undefined && typeof room.rotunda.labelsBelow !== 'boolean') error(where, 'rotonde : indiquez true ou false dans "labelsBelow"');
       const frieze = room.rotunda.frieze;
       if (frieze !== undefined) {
         if (!(frieze.from >= 0.3 && frieze.to > frieze.from + 0.2 && frieze.to <= 3.3)) error(where, 'rotonde : frise invalide (de 0,3 m à 3,3 m de haut, sur 20 cm au moins)');

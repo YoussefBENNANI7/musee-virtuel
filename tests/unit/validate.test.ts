@@ -417,7 +417,14 @@ describe('scénographie : éclairage d’accent, cloche, zones au sol, lettrage 
     const before = errorsOf(staged(() => {}));
     const fresh = (museum: MuseumConfig) => errorsOf(museum).filter((e) => !before.includes(e));
     expect(fresh(rotunda())).toEqual([]);
-    expect(fresh(rotunda((room) => (room.rotunda!.dome = 2)))).toEqual(['Salle "rotonde" : rotonde : "dome" invalide (entre 0 et 1)']);
+    expect(fresh(rotunda((room) => (room.rotunda!.dome = 2)))).toEqual(['Salle "rotonde" : rotonde : "dome" invalide (entre 0 et 1,5)']);
+    // Une salle claire : coupole et coffres au-delà de 1, matières repeintes, cartels sous les œuvres.
+    expect(fresh(rotunda((room) => Object.assign(room.rotunda!, { dome: 1.2, safes: 1.8, palette: { doors: '#b9bdc0', niche: '#1f3b5c' }, labelsBelow: true })))).toEqual([]);
+    expect(fresh(rotunda((room) => (room.rotunda!.safes = 2.5)))).toEqual(['Salle "rotonde" : rotonde : "safes" invalide (entre 0 et 2)']);
+    expect(fresh(rotunda((room) => (room.rotunda!.palette = { doors: 'acier' })))).toEqual(['Salle "rotonde" : rotonde : couleur invalide pour "doors" : "acier" (attendu : "#rrggbb")']);
+    expect(fresh(rotunda((room) => (room.rotunda!.palette = { plafond: '#ffffff' } as never)))).toEqual([
+      'Salle "rotonde" : rotonde : matière inconnue dans "palette" : "plafond" (doors, joints, panelling, base, niche, lattice)',
+    ]);
     expect(fresh(rotunda((room) => (room.rotunda!.frieze = { from: 1, to: 4, color: '#3a1418' })))).toEqual(['Salle "rotonde" : rotonde : frise invalide (de 0,3 m à 3,3 m de haut, sur 20 cm au moins)']);
     expect(fresh(rotunda((room) => (room.rotunda!.frieze = { from: 1, to: 2, color: '#d8ccb2', spans: [[80, 110], [300, 330]] })))).toEqual([]);
     expect(fresh(rotunda((room) => (room.rotunda!.frieze = { from: 1, to: 2, color: '#d8ccb2', spans: [[110, 80]] })))).toEqual([

@@ -100,3 +100,45 @@ test('dans une rotonde : frise en panneaux, lettrage cintré sur le mur courbe, 
   expect(Math.min(...scene.bends)).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('une rotonde claire : matières repeintes, et cartels sous les œuvres du mur courbe', async ({ page }) => {
+  /** Place du cartel de chaque œuvre du mur courbe, dans le repère de l'œuvre, et teinte de la plinthe du mur. */
+  const scene = () =>
+    page.evaluate(() => {
+      const m = (window as any).__museum;
+      const cards = Object.fromEntries(m.world.artworks.filter((a: any) => a.config.rotunda).map((a: any) => [a.config.id, { x: a.label.position.x, y: a.label.position.y, half: a.config.height / 2 }]));
+      let brightest = 0;
+      m.world.group.traverse((o: any) => {
+        const c = o.material?.color;
+        if (o.geometry?.type === 'CylinderGeometry' && o.material?.side === 1 && !o.material.map && c) brightest = Math.max(brightest, c.r + c.g + c.b);
+      });
+      return { cards, brightest };
+    });
+  const museum = fixture();
+  const room = museum.rooms.find((r: any) => r.id === 'rotonde');
+  const gone = new Set(room.artworks.filter((a: any) => a.type === 'sculpture').map((a: any) => a.id));
+  room.artworks = room.artworks.filter((a: any) => !gone.has(a.id));
+  for (const tour of museum.tours ?? []) tour.stops = tour.stops.filter((id: string) => !gone.has(id));
+  // Deux œuvres sur le mur courbe : un grand tableau, et un petit, à hauteur d'yeux, comme un billet.
+  const large = room.artworks.find((a: any) => a.id === 'nocturne-en-quatre-temps');
+  large.rotunda = { angle: 270 };
+  room.artworks.push({ ...large, id: 'petit', width: 0.3, height: 0.2, y: 1.45, rotunda: { angle: 90 } });
+  room.rotunda = { niche: 0 };
+  let errors = await openMuseum(page, { museum });
+  const before = await scene();
+  // Sans réglage : chaque cartel est à droite de son œuvre, et la plinthe du mur est sombre.
+  expect(before.cards.petit.x).toBeGreaterThan(0);
+  expect(before.cards['nocturne-en-quatre-temps'].x).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+
+  room.rotunda = { niche: 0, dome: 1.2, safes: 1.8, labelsBelow: true, palette: { doors: '#b9bdc0', joints: '#5e6367', panelling: '#e3ded3', base: '#c8ccd0', niche: '#27466e', lattice: '#c3c8cc' } };
+  errors = await openMuseum(page, { museum });
+  const after = await scene();
+  // Avec lui : le cartel du petit est centré sous lui, et la plinthe a pris la teinte demandée.
+  expect(after.cards.petit.x).toBe(0);
+  expect(after.cards.petit.y).toBeLessThan(-after.cards.petit.half);
+  // Sous le grand tableau, il serait trop bas pour être lu : il reste à sa droite.
+  expect(after.cards['nocturne-en-quatre-temps'].x).toBeGreaterThan(0);
+  expect(after.brightest).toBeGreaterThan(before.brightest * 3);
+  expect(errors).toEqual([]);
+});

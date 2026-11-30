@@ -49,7 +49,7 @@ export const BACKUP_DIR = join(ROOT, 'musees-sauvegardes');
 const ROOM_FIELDS = ['name', 'intro', 'decor', 'wall', 'ceiling', 'light', 'benches', 'lanterns', 'counters', 'cubes', 'zones', 'lettering', 'autoHang', 'music'];
 
 /** Réglages d'une rotonde qu'un paquet peut retoucher : sa mise en scène, pas sa forme ni sa porte. */
-const ROTUNDA_FIELDS = ['dome', 'safes', 'frieze', 'niches'];
+const ROTUNDA_FIELDS = ['dome', 'safes', 'frieze', 'niches', 'palette', 'labelsBelow'];
 /** Ce qu'un paquet peut retoucher d'une vitrine : son titre, pas sa place. */
 const VITRINE_FIELDS = ['title'];
 

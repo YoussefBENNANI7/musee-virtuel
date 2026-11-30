@@ -77,12 +77,22 @@ function canvasTexture(size: number, draw: (g: CanvasRenderingContext2D, s: numb
   return texture;
 }
 
-/** Paroi de coffres : quatre portes de laiton patiné par côté, chacune avec sa plaque, sa serrure et son bouton. */
-function safesTexture(quality: Quality): THREE.Texture {
+/** Couleur "#rrggbb" éclaircie ou assombrie, pour le dessin d'une texture. */
+function shadeOf(hex: string, gain: number): string {
+  const full = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+  const channel = (i: number) => Math.min(255, Math.round(parseInt(full.slice(i, i + 2), 16) * gain));
+  return `rgb(${channel(1)},${channel(3)},${channel(5)})`;
+}
+
+/**
+ * Paroi de coffres : quatre portes de laiton patiné par côté, chacune avec sa plaque, sa serrure et son bouton.
+ * `doors` : teinte des portes, en métal satiné ; `joints` : fond entre les portes.
+ */
+function safesTexture(quality: Quality, doors?: string, joints?: string): THREE.Texture {
   return canvasTexture(
     quality.textureSize,
     (g, s) => {
-      g.fillStyle = '#120d07';
+      g.fillStyle = joints ?? '#120d07';
       g.fillRect(0, 0, s, s);
       const cell = s / 4;
       for (let j = 0; j < 4; j++) {
@@ -94,10 +104,17 @@ function safesTexture(quality: Quality): THREE.Texture {
           const tone = 0.86 + (((i * 7 + j * 13) % 5) / 5) * 0.28;
           const shade = (v: number) => Math.round(v * tone);
           const fill = g.createLinearGradient(x, y, x, y + w);
-          fill.addColorStop(0, `rgb(${shade(126)},${shade(98)},${shade(44)})`);
-          fill.addColorStop(1, `rgb(${shade(84)},${shade(63)},${shade(26)})`);
+          fill.addColorStop(0, doors ? shadeOf(doors, tone * 1.1) : `rgb(${shade(126)},${shade(98)},${shade(44)})`);
+          fill.addColorStop(1, doors ? shadeOf(doors, tone * 0.84) : `rgb(${shade(84)},${shade(63)},${shade(26)})`);
           g.fillStyle = fill;
           g.fillRect(x, y, w, w);
+          if (doors) {
+            // Métal satiné : de fines traces de brossage, à l'horizontale.
+            for (let k = 0; k < 16; k++) {
+              g.fillStyle = k % 2 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
+              g.fillRect(x, y + (w * ((k * 37 + i * 11 + j * 5) % 100)) / 100, w, Math.max(1, cell * 0.006));
+            }
+          }
           // Arêtes : la lumière vient d'en haut.
           g.fillStyle = 'rgba(255,226,160,0.22)';
           g.fillRect(x, y, w, cell * 0.022);
@@ -125,29 +142,32 @@ function safesTexture(quality: Quality): THREE.Texture {
   );
 }
 
-/** Lambris de noyer : un panneau mouluré, bordé de chaque côté par un demi-éventail de laiton. */
-function panellingTexture(quality: Quality): THREE.Texture {
+/**
+ * Lambris de noyer : un panneau mouluré, bordé de chaque côté par un demi-éventail de laiton.
+ * `paint` : le même panneau, peint de cette couleur, sans le fil du bois.
+ */
+function panellingTexture(quality: Quality, paint?: string): THREE.Texture {
   const size = quality.textureSize;
   return canvasTexture(
     size,
     (g, s) => {
       const h = s / 2;
       const wood = g.createLinearGradient(0, 0, 0, h);
-      wood.addColorStop(0, '#2c1a0f');
-      wood.addColorStop(1, '#43291a');
+      wood.addColorStop(0, paint ? shadeOf(paint, 0.95) : '#2c1a0f');
+      wood.addColorStop(1, paint ? shadeOf(paint, 1.02) : '#43291a');
       g.fillStyle = wood;
       g.fillRect(0, 0, s, h);
       // Fil du bois.
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < (paint ? 0 : 90); i++) {
         const x = (i * 97) % s;
         g.fillStyle = i % 3 ? 'rgba(0,0,0,0.10)' : 'rgba(255,200,140,0.05)';
         g.fillRect(x, 0, 1 + (i % 2), h);
       }
-      // Panneau en creux.
-      g.strokeStyle = 'rgba(0,0,0,0.5)';
+      // Panneau en creux : son ombre est plus légère sur une peinture claire.
+      g.strokeStyle = paint ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.5)';
       g.lineWidth = s * 0.008;
       g.strokeRect(s * 0.12, h * 0.16, s * 0.76, h * 0.68);
-      g.strokeStyle = 'rgba(255,205,140,0.13)';
+      g.strokeStyle = paint ? 'rgba(255,255,255,0.45)' : 'rgba(255,205,140,0.13)';
       g.lineWidth = s * 0.003;
       g.strokeRect(s * 0.125, h * 0.17, s * 0.75, h * 0.66);
       // Éventail Art déco : des lames de laiton de hauteur croissante vers le milieu, à cheval sur le raccord.
@@ -181,12 +201,12 @@ function starPath(g: CanvasRenderingContext2D, x: number, y: number, r: number) 
   g.closePath();
 }
 
-/** Résille de la coupole : des étoiles ajourées, lumineuses, dans une trame sombre. */
-function latticeTexture(quality: Quality): THREE.Texture {
+/** Résille de la coupole : des étoiles ajourées, lumineuses, dans une trame sombre, ou de la couleur `frame`. */
+function latticeTexture(quality: Quality, frame?: string): THREE.Texture {
   return canvasTexture(
     Math.min(512, quality.textureSize),
     (g, s) => {
-      g.fillStyle = '#120b06';
+      g.fillStyle = frame ?? '#120b06';
       g.fillRect(0, 0, s, s);
       const glow = (x: number, y: number, r: number) => {
         const light = g.createRadialGradient(x, y, 0, x, y, r);
@@ -195,7 +215,7 @@ function latticeTexture(quality: Quality): THREE.Texture {
         g.fillStyle = light;
         starPath(g, x, y, r);
         g.fill();
-        g.strokeStyle = '#5a431c';
+        g.strokeStyle = frame ? shadeOf(frame, 0.72) : '#5a431c';
         g.lineWidth = s * 0.012;
         g.stroke();
       };
@@ -240,14 +260,14 @@ function clothTexture(quality: Quality): THREE.Texture {
   return texture;
 }
 
-/** Tenture rouge de la niche : plus claire au centre, comme sous un projecteur. */
-function velvetTexture(quality: Quality): THREE.Texture {
+/** Tenture de la niche, rouge ou de la couleur `cloth` : plus claire au centre, comme sous un projecteur. */
+function velvetTexture(quality: Quality, cloth?: string): THREE.Texture {
   return canvasTexture(
     256,
     (g, s) => {
       const light = g.createRadialGradient(s / 2, s * 0.45, s * 0.05, s / 2, s / 2, s * 0.75);
-      light.addColorStop(0, '#8a1c26');
-      light.addColorStop(1, '#2a060a');
+      light.addColorStop(0, cloth ?? '#8a1c26');
+      light.addColorStop(1, cloth ? shadeOf(cloth, 0.3) : '#2a060a');
       g.fillStyle = light;
       g.fillRect(0, 0, s, s);
     },
@@ -299,14 +319,16 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
     group.add(mesh);
     return mesh;
   };
-  band(0, BASE, new THREE.MeshBasicMaterial({ color: painted('#17120d'), side: THREE.BackSide, toneMapped: false }));
-  const safes = safesTexture(quality);
+  const palette = room.rotunda!.palette ?? {};
+  band(0, BASE, new THREE.MeshBasicMaterial({ color: painted(palette.base ?? '#17120d'), side: THREE.BackSide, toneMapped: false }));
+  const safes = safesTexture(quality, palette.doors, palette.joints);
   const around = Math.round((2 * Math.PI * R) / (4 * SAFE_DOOR));
   safes.repeat.set(around, (SAFES - BASE) / (4 * SAFE_DOOR));
   band(BASE, SAFES, new THREE.MeshBasicMaterial({ map: safes, color: painted('#ffffff', 0.5 * (room.rotunda!.safes ?? 1)), side: THREE.BackSide, toneMapped: false }));
-  const panels = panellingTexture(quality);
+  const panels = panellingTexture(quality, palette.panelling);
   panels.repeat.set(12, 1);
-  band(SAFES, H, new THREE.MeshBasicMaterial({ map: panels, color: painted('#ffffff', 0.8), side: THREE.BackSide, toneMapped: false }));
+  // Une peinture est montrée dans sa couleur ; le noyer, lui, reste en retrait.
+  band(SAFES, H, new THREE.MeshBasicMaterial({ map: panels, color: painted('#ffffff', palette.panelling ? 1 : 0.8), side: THREE.BackSide, toneMapped: false }));
   // Filets de laiton aux raccords, et corniche à la naissance de la coupole.
   const rail = (y: number, tube: number, whole = false) => {
     // Les filets s'interrompent, comme le mur, devant la porte par laquelle on entre.
@@ -390,7 +412,7 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
   domeGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   domeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   domeGeometry.setIndex(index);
-  const dome = new THREE.Mesh(domeGeometry, new THREE.MeshBasicMaterial({ map: latticeTexture(quality), vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
+  const dome = new THREE.Mesh(domeGeometry, new THREE.MeshBasicMaterial({ map: latticeTexture(quality, palette.lattice), vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
   dome.raycast = noRaycast;
   group.add(dome);
 
@@ -427,7 +449,7 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
   if (room.rotunda!.niche !== undefined) {
     const niche = onWall(room.rotunda!.niche, 0.06);
     const [w, h] = [2.3, Math.min(3.6, H - 0.9)];
-    const velvet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: velvetTexture(quality), color: painted('#ffffff', 1.5), toneMapped: false }));
+    const velvet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: velvetTexture(quality, palette.niche), color: painted('#ffffff', 1.5), toneMapped: false }));
     velvet.position.y = h / 2 + 0.05;
     niche.add(velvet);
     const bar = (bw: number, bh: number, x: number, y: number) => {
@@ -462,7 +484,7 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
       const hole = new THREE.Path();
       hole.absarc(0, centreY, RD, 0, Math.PI * 2, true);
       panel.holes.push(hole);
-      const dark = new THREE.MeshBasicMaterial({ color: painted('#1c130c'), side: THREE.DoubleSide, toneMapped: false });
+      const dark = new THREE.MeshBasicMaterial({ color: painted(palette.panelling ?? '#1c130c'), side: THREE.DoubleSide, toneMapped: false });
       door.add(new THREE.Mesh(new THREE.ShapeGeometry(panel, 48), dark));
     } else {
       // Sans passage, l'embrasure est un disque d'ombre.

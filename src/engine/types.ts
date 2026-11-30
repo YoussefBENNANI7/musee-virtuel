@@ -224,10 +224,23 @@ export interface RotundaConfig {
    * déclarer, en face, une porte ordinaire sur le mur de la salle (au nord pour 0, à l'est pour 90, etc.).
    */
   passage?: boolean;
-  /** Éclat de la coupole étoilée, tel que l'œil le perçoit, de 0 à 1 : 1 par défaut ; moins, elle s'efface devant les œuvres. */
+  /**
+   * Éclat de la coupole étoilée, tel que l'œil le perçoit, de 0 à 1,5 : 1 par défaut ; moins, elle s'efface devant
+   * les œuvres ; au-delà de 1, elle éclaire la salle comme un plafond lumineux.
+   */
   dome?: number;
-  /** Clarté de la paroi de coffres, de 0 à 1 : 1 par défaut ; moins, elle recule dans l'ombre. */
+  /** Clarté de la paroi de coffres, de 0 à 2 : 1 par défaut ; moins, elle recule dans l'ombre ; plus, pour une salle claire. */
   safes?: number;
+  /**
+   * Matières de la rotonde, pour une autre ambiance que la chambre forte de laiton patiné et de noyer.
+   * Chaque couleur donnée remplace la matière d'origine ; les autres restent.
+   */
+  palette?: RotundaPalette;
+  /**
+   * Vrai pour poser le cartel sous chaque œuvre du mur courbe, plutôt qu'à sa droite : pour des œuvres serrées en
+   * rangée, dont chacune recouvrirait le cartel de sa voisine.
+   */
+  labelsBelow?: boolean;
   /**
    * Frise d'étoffe tendue devant la paroi de coffres, de `from` à `to` mètres de haut : un fond calme pour les œuvres
    * accrochées au mur courbe. Bordée de laiton. Tout autour de la salle, ou seulement en panneaux : `spans`, des paires
@@ -236,6 +249,22 @@ export interface RotundaConfig {
   frieze?: { from: number; to: number; color: string; spans?: [number, number][] };
   /** Faux pour accrocher les œuvres du mur courbe sans leur niche de laiton (avec un passe-partout, par exemple). */
   niches?: boolean;
+}
+
+/** Couleurs des matières d'une rotonde ("#rrggbb"), toutes facultatives. */
+export interface RotundaPalette {
+  /** Portes des coffres : un métal satiné de cette teinte (acier, laiton clair…). */
+  doors?: string;
+  /** Fond de la paroi, entre les portes. */
+  joints?: string;
+  /** Mur au-dessus des coffres : peint de cette couleur, à la place du lambris de noyer. */
+  panelling?: string;
+  /** Plinthe, au pied du mur. */
+  base?: string;
+  /** Tenture de la niche. */
+  niche?: string;
+  /** Résille de la coupole, entre les étoiles. */
+  lattice?: string;
 }
 
 /** Musique de fond d'une salle. Le fichier est égalisé à -23 LUFS : le moteur le joue bas, sous les voix. */

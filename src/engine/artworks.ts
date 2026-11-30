@@ -293,6 +293,10 @@ export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THRE
   const card = label(decor);
   // Le cartel reste à hauteur de lecture, même à côté d'une porte ou d'un tapis qui descend jusqu'au sol.
   card.position.set(cfg.width / 2 + border + 0.14 + LABEL_W / 2, THREE.MathUtils.clamp(-cfg.height / 2 + 0.12, 1.15 - centerY, 1.5 - centerY), 0.012);
+  // Sur un mur courbe où les œuvres se suivent de près, le cartel passe sous l'œuvre : à droite, la suivante le recouvrirait.
+  // Sous une œuvre qui descend bas, il serait illisible : il reste alors à sa droite.
+  const below = -cfg.height / 2 - border - 0.035 - LABEL_H / 2;
+  if (cfg.rotunda && room.rotunda?.labelsBelow && centerY + below - LABEL_H / 2 >= 0.95) card.position.set(0, below, 0.012);
   // Un totem épais se passe de cartel : ses voisins le cacheraient.
   card.visible = !(bare && depth > 0.1);
   art.add(canvas, card);
