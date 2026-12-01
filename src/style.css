@@ -646,6 +646,75 @@ body:not(.simple) .tools select:hover {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: opacity 0.8s ease;
+}
+/* Avant le clic, le film attend, assombri, derrière le bouton qui le lance. */
+.welcome-film.waiting {
+  cursor: default;
+}
+.welcome-film.waiting video {
+  opacity: 0.35;
+}
+.welcome-film-start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  transition: opacity 0.5s ease;
+}
+.welcome-film:not(.waiting) .welcome-film-start {
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-film-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 19px 42px;
+  border: 1px solid var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 0.82rem system-ui, sans-serif;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+/* Le triangle de lecture. */
+.welcome-film-go::before {
+  content: '';
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 11px solid currentColor;
+}
+.welcome-film-go:hover {
+  background: transparent;
+  color: #fff;
+}
+.welcome-film-go:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 4px;
+}
+.welcome-film-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 0.7rem system-ui, sans-serif;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+.welcome-film-sound::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--i-sound) center / contain no-repeat;
+  mask: var(--i-sound) center / contain no-repeat;
 }
 /* Tenu en hauteur, l'écran montre le film entier, entre deux bandes noires. */
 @media (orientation: portrait) {

@@ -23,6 +23,8 @@ export const UI: Record<string, Record<string, string>> = {
     welcomeOpenTouch: 'Touchez une œuvre pour la découvrir',
     welcomeSimple: 'Vue simplifiée, sans 3D',
     welcomeSkip: 'Passer l’introduction',
+    filmStart: 'Commencer la visite',
+    filmSound: 'Avec le son',
     close: 'Fermer',
     lang: 'Langue',
     map: 'Plan',
@@ -104,6 +106,8 @@ export const UI: Record<string, Record<string, string>> = {
     welcomeOpenTouch: 'Tap an artwork to discover it',
     welcomeSimple: 'Simple view, without 3D',
     welcomeSkip: 'Skip intro',
+    filmStart: 'Start the visit',
+    filmSound: 'Sound on',
     close: 'Close',
     lang: 'Language',
     map: 'Map',
@@ -193,7 +197,7 @@ export interface View {
   progress?(): number;
   /** Ouverture : tant que l'accueil est affiché, la caméra suit le plan du musée, ou le regard parcourt la salle. */
   intro?(on: boolean): void;
-  /** Film d'ouverture : tant qu'il passe, la caméra attend, sur son premier plan. */
+  /** Film d'ouverture : tant qu'il est à l'écran, la caméra attend sur son premier plan, et la musique des salles se tait. */
   holdOpening?(hold: boolean): void;
   /** Lance un parcours en mode présentation : il se déroule seul, avec la voix. */
   present?(tourId: string): void;

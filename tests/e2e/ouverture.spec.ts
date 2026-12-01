@@ -87,32 +87,60 @@ test('qui a demandé moins d’animations voit le dernier plan, immobile, et ent
   expect(start.y).toBeCloseTo(1.6, 5);
 });
 
-test('un film d’ouverture passe d’abord ; puis il se fond dans l’accueil, et la caméra part', async ({ page }) => {
+const video = (page: Page) =>
+  page.evaluate(() => {
+    const v = document.querySelector<HTMLVideoElement>('#welcome-film video');
+    return v ? { paused: v.paused, muted: v.muted, time: v.currentTime } : null;
+  });
+/** Un vrai fichier MP3 sert de musique de salle : celui de la fontaine. */
+const mp3 = readFileSync(fileURLToPath(new URL('../../public/sons/fontaine.mp3', import.meta.url)));
+
+test('un bouton lance le film d’ouverture, avec le son ; puis il se fond dans l’accueil, et la caméra part', async ({ page }) => {
   await serveFilm(page);
-  const errors = await openMuseum(page, { welcome: true, museum: withFilm() });
-  await expect(page.locator('#welcome-film')).toBeVisible();
-  // Pendant le film, l'accueil attend, et la caméra aussi, sur son premier plan.
+  const museum = withFilm();
+  museum.rooms.find((r: { id: string }) => r.id === 'hall').music = { src: 'audio/musique.mp3' };
+  await page.route('**/museums/fixture/audio/musique.mp3', (route) => route.fulfill({ contentType: 'audio/mpeg', body: mp3 }));
+  const errors = await openMuseum(page, { welcome: true, museum });
+  const music = () => page.evaluate(() => (window as any).__museum.ambiance.state.musicGain as number);
+  // Avant le clic, le film attend, comme l'accueil et la caméra.
+  await expect(page.locator('.welcome-film-go')).toBeFocused();
   await expect(page.locator('.welcome-card')).toBeHidden();
-  const waiting = await camera(page);
-  expect(waiting.z).toBeCloseTo(3.6, 5);
-  await page.waitForTimeout(400);
+  expect(await video(page)).toMatchObject({ paused: true, time: 0 });
   expect((await camera(page)).z).toBeCloseTo(3.6, 5);
-  // Le film fini, il s'efface, l'accueil apparaît, et la caméra avance.
+
+  // Le clic lance le film, avec le son ; la musique de la salle attend la fin du film.
+  await page.locator('.welcome-film-go').click();
+  await expect.poll(async () => (await video(page))?.time ?? 0).toBeGreaterThan(0);
+  expect(await video(page)).toMatchObject({ paused: false, muted: false });
+  expect(await music(page)).toBe(0);
+  expect((await camera(page)).z).toBeCloseTo(3.6, 5);
+
+  // Le film fini, il s'efface, l'accueil apparaît, la musique revient et la caméra avance.
   await expect(page.locator('#welcome-film')).toHaveCount(0);
   await expect(page.locator('.welcome-card')).toBeVisible();
   await expect(page.locator('.welcome-enter')).toBeFocused();
+  expect(await music(page)).toBeGreaterThan(0);
   await expect.poll(async () => (await camera(page)).z, { timeout: 20_000 }).toBeLessThan(3.4);
   expect(errors).toEqual([]);
 });
 
-test('le film d’ouverture se passe d’un clic, et cède la place s’il ne peut pas être lu', async ({ page }) => {
+test('le film d’ouverture se passe, avant ou pendant, et cède la place s’il ne peut pas être lu', async ({ page }) => {
   await serveFilm(page);
   await openMuseum(page, { welcome: true, museum: withFilm() });
+  // Avant le clic : « Passer l'introduction » mène à l'accueil.
   await page.locator('.welcome-skip').click();
   await expect(page.locator('#welcome-film')).toHaveCount(0);
   await expect(page.locator('.welcome-card')).toBeVisible();
 
-  // Film introuvable : l'accueil s'affiche quand même, sans attendre.
+  // Pendant le film : un clic sur l'image le passe.
+  await openMuseum(page, { welcome: true, museum: withFilm() });
+  await page.locator('.welcome-film-go').click();
+  await expect.poll(async () => (await video(page))?.time ?? 0).toBeGreaterThan(0);
+  await page.mouse.click(200, 200);
+  await expect(page.locator('#welcome-film')).toHaveCount(0);
+  await expect(page.locator('.welcome-card')).toBeVisible();
+
+  // Film introuvable : l'accueil s'affiche quand même, sans bouton à cliquer.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await serveFilm(page, true);
   await openMuseum(page, { welcome: true, museum: withFilm() });

@@ -18,6 +18,8 @@ export interface Ambiance {
   update(listener: Listener): void;
   /** Baisse l'ambiance pendant qu'un commentaire est lu. */
   duck(on: boolean): void;
+  /** Fait taire l'ambiance (le temps d'un film d'ouverture, par exemple), puis la laisse revenir en fondu. */
+  hold(on: boolean): void;
   toggle(): boolean;
   readonly muted: boolean;
   /**
@@ -62,6 +64,7 @@ export function setupAmbiance(sources: { x: number; z: number; room: string }[],
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let ducked = false;
+  let held = false;
   let level = 0;
   let pan = 0;
   const voices: { gain: GainNode; filter: BiquadFilterNode; panner: StereoPannerNode }[] = [];
@@ -74,7 +77,7 @@ export function setupAmbiance(sources: { x: number; z: number; room: string }[],
   let track: Track | null = null;
   let wanted: RoomMusic | null = null;
 
-  const applyMaster = () => master?.gain.setTargetAtTime(muted ? 0 : ducked ? DUCKED : VOLUME, ctx!.currentTime, 0.25);
+  const applyMaster = () => master?.gain.setTargetAtTime(muted || held ? 0 : ducked ? DUCKED : VOLUME, ctx!.currentTime, 0.25);
 
   function load(context: AudioContext, address: string) {
     let buffer = buffers.get(address);
@@ -169,7 +172,7 @@ export function setupAmbiance(sources: { x: number; z: number; room: string }[],
       return muted;
     },
     get state() {
-      const musicGain = track && wanted ? (muted ? 0 : (ducked ? DUCKED : VOLUME) * MUSIC * track.volume) : 0;
+      const musicGain = track && wanted ? (muted || held ? 0 : (ducked ? DUCKED : VOLUME) * MUSIC * track.volume) : 0;
       return { started: ctx !== null, muted, level, pan, music: track?.url ?? null, musicGain };
     },
     start() {
@@ -211,6 +214,10 @@ export function setupAmbiance(sources: { x: number; z: number; room: string }[],
     update: place,
     duck(on) {
       ducked = on;
+      if (ctx) applyMaster();
+    },
+    hold(on) {
+      held = on;
       if (ctx) applyMaster();
     },
     toggle() {

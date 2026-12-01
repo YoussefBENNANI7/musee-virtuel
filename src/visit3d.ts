@@ -999,6 +999,7 @@ export function startVisit(app: App): View {
     },
     holdOpening(hold) {
       holding = hold;
+      ambiance.hold(hold);
     },
     present(tourId) {
       // Une présentation part du point de départ : le trajet d'entrée s'achève d'un coup.
