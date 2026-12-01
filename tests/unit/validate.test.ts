@@ -546,3 +546,24 @@ describe('faux plafond', () => {
     expect(fresh(withSoffit({ wall: 'west', depth: 2, drop: 1.6 }))).toEqual(['Salle "galerie" : faux plafond : une porte monte plus haut que lui']);
   });
 });
+
+describe('pages qui s’envolent', () => {
+  const withPages = (pages: unknown) => {
+    const museum = fixture();
+    (museum.rooms.find((r) => r.id === 'galerie')! as { flyingPages?: unknown }).flyingPages = pages;
+    return museum;
+  };
+  const before = errorsOf(fixture());
+  const fresh = (museum: MuseumConfig) => errorsOf(museum).filter((e) => !before.includes(e));
+
+  it('accepte des pages au-dessus d’un point de la salle', () => {
+    expect(fresh(withPages({ position: [0, 1] }))).toEqual([]);
+    expect(fresh(withPages({ position: [0, 1], count: 12, images: ['images/a.webp'] }))).toEqual([]);
+  });
+
+  it('refuse un point hors de la salle, un nombre ou des images invalides', () => {
+    expect(fresh(withPages({ position: [3.9, 0] }))).toEqual(['Salle "galerie" : pages volantes : point d\'envol hors de la salle ou trop près d\'un mur']);
+    expect(fresh(withPages({ position: [0, 0], count: 40 }))).toEqual(['Salle "galerie" : pages volantes : nombre de feuilles invalide (de 3 à 16)']);
+    expect(fresh(withPages({ position: [0, 0], images: 'a.webp' }))).toEqual(['Salle "galerie" : pages volantes : "images" doit être une liste de fichiers']);
+  });
+});

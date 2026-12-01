@@ -271,6 +271,18 @@ export interface RotundaConfig {
   niches?: boolean;
 }
 
+/** Pages imprimées et pliées, suspendues à des fils, qui montent en traînée depuis un point de la salle. */
+export interface FlyingPagesConfig {
+  /** Point d'envol, depuis le centre de la salle : [x, z]. La plus basse passe à 2,1 m, au-dessus des têtes. */
+  position: [number, number];
+  /** Photographies imprimées sur les feuilles, reprises dans l'ordre. Sans elles, des feuilles de texte. */
+  images?: string[];
+  /** Nombre de feuilles, de 3 à 16 (9 par défaut). */
+  count?: number;
+  /** Direction où le vent les emporte, en degrés : 0 = nord, 90 = est (par défaut). */
+  direction?: number;
+}
+
 /** Couleurs des matières d'une rotonde ("#rrggbb"), toutes facultatives. */
 export interface RotundaPalette {
   /** Portes des coffres : un métal satiné de cette teinte (acier, laiton clair…). */
@@ -435,6 +447,8 @@ export interface RoomConfig {
   counters?: WallId[];
   /** Cubes suspendus au plafond, dont les faces portent des photographies. */
   cubes?: { position: [number, number]; images: string[] };
+  /** Pages qui s'envolent au-dessus d'un point de la salle (un grand livre ouvert) : voir FlyingPagesConfig. */
+  flyingPages?: FlyingPagesConfig;
   /** Présentation de la salle, que le visiteur écoute en y entrant. `audio` : enregistrement par langue. */
   intro?: { text: L10n; audio?: L10n };
   /** Musique de fond de la salle : elle se fond dans celle de la salle suivante, et baisse sous les voix. */

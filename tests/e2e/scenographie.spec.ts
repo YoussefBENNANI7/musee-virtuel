@@ -193,3 +193,35 @@ test('un faux plafond : sous-face, retombée et spots encastrés, comptés dans 
   expect(after.fingerprint).not.toBe(before.fingerprint);
   expect(errors).toEqual([]);
 });
+
+test('des pages qui s’envolent au-dessus d’un point de la salle, imprimées des deux côtés et pendues à des fils', async ({ page }) => {
+  const count = () =>
+    page.evaluate(() => {
+      let group: any = null;
+      (window as any).__museum.world.group.traverse((o: any) => {
+        if (o.name === 'pages-volantes') group = o;
+      });
+      if (!group) return null;
+      let sheets = 0;
+      let lowest = Infinity;
+      group.updateWorldMatrix(true, true);
+      for (const child of group.children) {
+        if (child.isGroup) {
+          sheets += 1;
+          lowest = Math.min(lowest, child.matrixWorld.elements[13]);
+          // Recto et verso : deux faces, chacune imprimée.
+          if (child.children.length !== 2 || !child.children.every((m: any) => m.material.map)) return 'face non imprimée';
+        }
+      }
+      return { sheets, lowest };
+    });
+  const museum = fixture();
+  let errors = await openMuseum(page, { museum });
+  expect(await count()).toBeNull();
+  museum.rooms.find((r: any) => r.id === 'galerie').flyingPages = { position: [0, 1], count: 6 };
+  errors = await openMuseum(page, { museum });
+  const result = await count();
+  expect(result).toMatchObject({ sheets: 6 });
+  expect((result as { lowest: number }).lowest).toBeGreaterThan(2);
+  expect(errors).toEqual([]);
+});

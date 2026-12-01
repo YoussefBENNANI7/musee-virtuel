@@ -205,7 +205,7 @@ export function roomContext(room: RoomConfig, decor: Decor, style: string): stri
   );
   // Le titre d'une vitrine n'éclaire rien : le changer ne demande pas de recalculer la lumière.
   const vitrines = room.vitrines?.map(({ title, ...vitrine }) => vitrine);
-  const extras = { counters: room.counters, cubes: room.cubes, rotunda: room.rotunda, vitrines, soffit: room.soffit };
+  const extras = { counters: room.counters, cubes: room.cubes, rotunda: room.rotunda, vitrines, soffit: room.soffit, flyingPages: room.flyingPages };
   const more = Object.values(extras).some((v) => v !== undefined) ? [extras] : [];
   return JSON.stringify([style, decor, artworks, room.benches ?? [], room.fountain ?? null, room.lanterns ?? [], ...more]);
 }

@@ -903,6 +903,15 @@ Demande du porteur, d'après sa photo de l'exposition : le « motif décoratif a
 - **Tests** : 354 tests unitaires (15 nouveaux : bord, forme, spots, contrôles, contexte de lumière) et 114 tests dans un navigateur (1 nouveau : sous-face, retombée, spots, et la scène donnée au calcul de la lumière).
 - **Pas fait** : la fente de ventilation visible sur la photo ; les pages qui volent au mur au-dessus du Grand Livre (dans le musée, le livre est au centre d'une rotonde, loin de tout mur : à repenser avec le porteur).
 
+### Pages qui volent au-dessus du Grand Livre : aperçu (1er décembre 2026)
+
+D'après la photo de l'exposition : des feuilles imprimées qui semblent s'envoler du grand livre ouvert. Dans l'exposition, elles sont fixées au mur ; dans le musée, le livre est au centre de la rotonde : choix du porteur, **les suspendre à des fils au-dessus du livre**.
+
+- **Moteur, `src/engine/pages.ts`** (nouveau) : `"flyingPages": {"position": [x, z]}` sur une salle (le point d'envol, sous le livre). Facultatifs : `images` (photographies imprimées sur les feuilles, reprises dans l'ordre), `count` (3 à 16, 9 par défaut), `direction` (où le vent les emporte, en degrés, 0 = nord, 90 = est par défaut). Les feuilles sont à l'italienne (0,80 × 0,56 m), imprimées des deux côtés (titre, lignes de texte, une photographie), couchées et basculées vers le visiteur ; chacune reste à plat d'un côté et se relève de l'autre en s'arrondissant, comme une page qu'on tourne (première version, une simple courbure, refusée par le porteur : « mal pliées par rapport à la photo »). Elles montent en traînée depuis 2,15 m (au-dessus des têtes), sur 2,9 m de long et 2 m de haut ; chaque fil monte jusqu'au plafond, ou jusqu'à la coupole qui s'abaisse vers ses bords. Elles entrent dans le contexte de lumière de la salle (leur ombre est calculée) ; sans elles, rien ne change.
+- **Essai** sur un musée de travail hors du dépôt : au-dessus du Grand Livre, avec les neuf photographies d'archives de la galerie, direction par défaut (vers l'est : depuis l'entrée, la traînée monte vers la droite, comme sur la photo). Lumière de la chambre forte recalculée.
+- **Remis au porteur** : une page privée (fichier, non publiée), avant et après, sur ordinateur et sur téléphone. **Rien n'est appliqué à son musée avant son accord.**
+- **Tests** : 360 tests unitaires (6 nouveaux : places des feuilles, pli, fil sous une coupole, contrôles, contexte de lumière) et 115 tests dans un navigateur (1 nouveau : feuilles construites, imprimées des deux côtés, au-dessus des têtes).
+
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
 - ~~Chambre forte plus claire~~ : piste « Ivoire et laiton » choisie, appliquée et versée dans `main` le 30 novembre 2026 (voir « Chambre forte plus claire : deux pistes à comparer »).
@@ -912,6 +921,7 @@ Demande du porteur, d'après sa photo de l'exposition : le « motif décoratif a
 ## 4. En attente du porteur du projet
 
 - **Chambre forte plus claire** (30 novembre 2026) : « Ivoire et laiton » et les cartels sous les billets sont versés dans `main`, moteur et musée ; les recevoir sur son Mac : dans `~/musee-virtuel`, `git pull`, puis `npm run musee -- synchroniser`, puis `npm run dev`, et regarder la chambre forte (pas de bandeau « Lumière à recalculer » attendu). Restent ouverts s'il le souhaite : mélanger avec la piste « Acier clair », couleur de la niche, force de la lumière.
+- **Pages qui volent** (1er décembre 2026) : regarder l'aperçu privé remis dans la conversation ; s'il convient, donner son feu vert pour les poser dans la chambre forte (moteur et musée versés ensemble).
 - **Faux plafond** (30 novembre 2026) : posé dans la galerie et versé dans `main`, moteur et musée ; le recevoir sur son Mac : dans `~/musee-virtuel`, `git pull`, puis `npm run musee -- synchroniser`, puis `npm run dev`, et regarder la galerie (pas de bandeau « Lumière à recalculer » attendu). Dire aussi s'il veut les pages qui volent, et où (le Grand Livre est au centre de la rotonde).
 - **Voix du musée des 120 ans** (30 novembre 2026) : ses 30 enregistrements sont dans le `main` du musée ; les recevoir par `npm run musee -- synchroniser` (dans `~/musee-virtuel`), puis les écouter dans la visite (mots, noms propres) ; dire s'il veut refaire les autres voix avec la même voix, et si les 17 anciens fichiers sans œuvre peuvent être retirés.
 - **Pièces et bons, modèle 3D des pièces** (30 novembre 2026) : moteur et musée versés dans leurs `main` le même jour, sur son accord ; les recevoir sur son Mac : dans `~/musee-virtuel`, `git pull`, puis `npm run musee -- synchroniser`, puis `npm run dev`, et regarder les vitrines de la chambre forte (pas de bandeau « Lumière à recalculer » attendu). Pour les deux pièces remplacées par un exemplaire d'un autre type, il garde les nouvelles images (30 novembre 2026). Les deux vont ensemble : sans le nouveau moteur, les nouvelles photos de pièces sont posées sur des disques.
@@ -1076,6 +1086,7 @@ src/engine/vitrines.ts      Vitrines à pièces de monnaie : la pièce, ses deux
 src/engine/relief.ts        Relief d'une pièce de monnaie, déduit de sa photo (sans rendu pour le calcul, testé seul)
 src/engine/monnaie.ts       Forme d'une pièce de monnaie : contour lu sur la transparence de sa photo, faces et tranche arrondie
 src/engine/plafond.ts       Faux plafond le long d'un mur : bord en courbe, sous-face, retombée, spots encastrés
+src/engine/pages.ts         Pages qui s'envolent : feuilles imprimées et pliées, suspendues en traînée au-dessus d'un point
 src/engine/lettrage.ts      Lettrage mural : titres de section et textes d'introduction posés sur un mur
 src/engine/nuages.ts        Nuages des textures (pierre, badigeon, béton) : taches floutées sur une grille, sans filtre du canvas (sans rendu, testé seul)
 src/engine/fontaine.ts      Fontaine de patio : bassin en étoile, margelle, zellige, eau animée, vasque à godrons, jet et filets

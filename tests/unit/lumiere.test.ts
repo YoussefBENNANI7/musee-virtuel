@@ -162,6 +162,15 @@ describe('atlas de lumière', () => {
     expect(roomContext(fixture().rooms.find((r) => r.id === room.id)!, decor, 'classic')).not.toBe(before);
   });
 
+  it('des pages volantes changent le contexte de leur salle ; sans elles, rien ne change', () => {
+    const decor = { preset: 'argile-claire', ...DECORS['argile-claire'].settings } as never;
+    const room = fixture().rooms.find((r) => r.id === 'galerie')!;
+    const before = roomContext(room, decor, 'contemporary');
+    expect(before).not.toContain('flyingPages');
+    room.flyingPages = { position: [0, 1] };
+    expect(roomContext(room, decor, 'contemporary')).not.toBe(before);
+  });
+
   it('un faux plafond change le contexte de sa salle ; sans lui, rien ne change', () => {
     const decor = { preset: 'argile-claire', ...DECORS['argile-claire'].settings } as never;
     const room = fixture().rooms.find((r) => r.id === 'galerie')!;

@@ -3,6 +3,7 @@ import { fixtureMaterial, hangPainting, placeSculpture, TRACK_DISTANCE, type Art
 import { FRAMES } from './cadres';
 import { buildBuilding } from './building';
 import { clearHeight, resolveDecor, type Decor } from './decors';
+import { buildFlyingPages } from './pages';
 import { COUNTER, benchFootprint, buildBench, buildCounter, buildLantern, buildPhotoCubes, buildZone, lanternHeight } from './furniture';
 import { FOUNTAIN_RADIUS, buildFountain, type Fountain } from './fontaine';
 import { bendLettering, buildLettering, drawLettering, letteringColor } from './lettrage';
@@ -132,6 +133,7 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
     }
     for (const zone of room.zones ?? []) group.add(buildZone(zone, room, decor));
     if (room.cubes) group.add(buildPhotoCubes(room.cubes, room, decor, options.base, ctx.onLoad));
+    if (room.flyingPages) group.add(buildFlyingPages(room.flyingPages, room, decor, options.base, ctx.onLoad));
     for (const at of room.lanterns ?? []) group.add(buildLantern(at, room, room.size[1], lanternHeight(room)));
     // Rotonde : le mur courbe porte ses propres œuvres, chacune dans une niche de laiton.
     const rotunda = room.rotunda ? buildRotunda(room, decor, quality, options.env) : null;

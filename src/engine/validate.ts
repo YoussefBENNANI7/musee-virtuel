@@ -192,6 +192,15 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
       else if (Math.min(w, d) - (half + cove.inset) * 2 < 1) error(where, 'plafond flottant : gorge trop large pour la taille de la salle');
       else if (h - cove.drop < 2.4) error(where, 'plafond flottant : trop bas (minimum 2,4 m sous le panneau)');
     }
+    if (room.flyingPages !== undefined) {
+      const pages = room.flyingPages;
+      const [px, pz]: number[] = Array.isArray(pages?.position) ? pages.position : [];
+      if (!(Math.abs(px!) <= w / 2 - half - 0.5 && Math.abs(pz!) <= d / 2 - half - 0.5)) error(where, 'pages volantes : point d\'envol hors de la salle ou trop près d\'un mur');
+      if (pages?.count !== undefined && !(Number.isInteger(pages.count) && pages.count >= 3 && pages.count <= 16)) error(where, 'pages volantes : nombre de feuilles invalide (de 3 à 16)');
+      if (pages?.images !== undefined && !(Array.isArray(pages.images) && pages.images.every((f) => typeof f === 'string' && f.trim()))) error(where, 'pages volantes : "images" doit être une liste de fichiers');
+      if (pages?.direction !== undefined && !Number.isFinite(pages.direction)) error(where, 'pages volantes : direction invalide (en degrés, 0 = nord)');
+      if (h < 4.2) error(where, 'pages volantes : plafond trop bas (4,2 m au moins)');
+    }
     if (room.soffit !== undefined) {
       const soffit = room.soffit;
       const depths = Array.isArray(soffit?.depth) ? soffit.depth : [soffit?.depth];
