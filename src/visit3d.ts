@@ -170,6 +170,8 @@ export function startVisit(app: App): View {
   // Plan d'ouverture du musée, s'il en a un : la caméra le suit derrière l'accueil, puis rejoint le départ.
   const opening = openingOf(museum);
   let openingTime = 0;
+  /** Vrai tant que passe le film d'ouverture : la caméra attend sur son premier plan. */
+  let holding = false;
   /** Trajet de la caméra jusqu'au point de départ, quand le visiteur entre ; l'image se recentre en chemin. */
   let flight: { from: Pose; to: Pose; shift: Shift; seconds: number; time: number } | null = null;
 
@@ -798,7 +800,7 @@ export function startVisit(app: App): View {
     }
     if (intro && opening) {
       // Ouverture : derrière l'écran d'accueil, la caméra suit le plan du musée.
-      if (!calm) openingTime += dt;
+      if (!calm && !holding) openingTime += dt;
       showOpening();
     } else if (flight) {
       // Le visiteur est entré : la caméra glisse jusqu'à son point de départ, et l'image se recentre.
@@ -810,7 +812,7 @@ export function startVisit(app: App): View {
       if (t >= 1) land();
     } else {
       // Sans plan d'ouverture, le regard parcourt lentement la salle derrière l'accueil.
-      if (intro && !calm) controls.yaw += dt * 0.07;
+      if (intro && !calm && !holding) controls.yaw += dt * 0.07;
       controls.update(dt);
     }
     const p = camera.position;
@@ -994,6 +996,9 @@ export function startVisit(app: App): View {
         else if (!calm) controls.glideTo(new THREE.Vector3(first.x, 0, first.z), first.yaw);
       }
       intro = on;
+    },
+    holdOpening(hold) {
+      holding = hold;
     },
     present(tourId) {
       // Une présentation part du point de départ : le trajet d'entrée s'achève d'un coup.

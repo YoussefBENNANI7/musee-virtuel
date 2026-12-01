@@ -602,3 +602,26 @@ describe('ouverture de la visite', () => {
     ]);
   });
 });
+
+describe('film d’ouverture', () => {
+  const withWelcome = (welcome: unknown) => {
+    const museum = fixture();
+    (museum as { welcome?: unknown }).welcome = welcome;
+    return museum;
+  };
+  const refus = 'Accueil : film d\'ouverture : un fichier vidéo (.mp4 ou .webm) du dossier du musée, par exemple "videos/intro.mp4"';
+
+  it('accepte un film, seul ou avec des plans de caméra', () => {
+    expect(errorsOf(withWelcome({ video: { src: 'videos/intro.mp4', small: 'videos/intro-720.mp4' } }))).toEqual([]);
+    expect(errorsOf(withWelcome({ video: { src: 'videos/intro.webm' }, room: 'hall', camera: [{ position: [0, 2, 3], look: [0, 2, -4] }] }))).toEqual([]);
+  });
+
+  it('refuse un film hors du dossier du musée, ou qui n’est pas une vidéo, et une ouverture vide', () => {
+    expect(errorsOf(withWelcome({ video: { src: 'https://exemple.org/intro.mp4' } }))).toEqual([refus]);
+    expect(errorsOf(withWelcome({ video: { src: 'videos/../../intro.mp4' } }))).toEqual([refus]);
+    expect(errorsOf(withWelcome({ video: { src: 'videos/intro.mov' } }))).toEqual([refus]);
+    expect(errorsOf(withWelcome({ video: { src: 'videos/intro.mp4', small: 42 } }))).toEqual([refus]);
+    expect(errorsOf(withWelcome({}))).toEqual(["Accueil : l'ouverture n'a ni plan de caméra ni film"]);
+  });
+});
+

@@ -6,11 +6,22 @@ import type { App } from './ui';
  * puis le bouton d'entrée. Le musée occupe tout l'écran, comme le premier plan d'un film : le titre
  * se pose sur l'image, dont seul le bas s'assombrit. Derrière, la caméra suit le plan d'ouverture du
  * musée (`welcome`), ou tourne lentement autour du point de départ.
+ * Si le musée a un film d'ouverture (`film`), il passe d'abord en plein écran, sans le son ; vers sa fin,
+ * il se fond dans le musée, et l'accueil apparaît. Le visiteur peut le passer.
  * `?accueil=non` dans l'adresse ouvre directement la visite.
  */
 export function showWelcome(
   app: App,
-  actions: { setLang(lang: string): void; simpleView(): void; progress(): number; onEnter(): void },
+  actions: {
+    setLang(lang: string): void;
+    simpleView(): void;
+    progress(): number;
+    onEnter(): void;
+    /** Film d'ouverture, s'il y en a un, déjà en chargement (voir `loadFilm`). */
+    film?: HTMLVideoElement | null;
+    /** Le film s'efface : la caméra peut partir. */
+    onFilmEnd?(): void;
+  },
 ) {
   const touch = matchMedia('(pointer: coarse)').matches;
   const box = document.createElement('div');
@@ -71,7 +82,7 @@ export function showWelcome(
     card.append(emblem, el('p', 'welcome-kicker', t.welcomeKicker), title, el('p', 'welcome-stats', stats.join(' · ')), enter, loading, how, foot);
     box.replaceChildren(card);
     showProgress();
-    enter.focus();
+    if (!filming) enter.focus();
   }
   function showProgress() {
     const loading = box.querySelector<HTMLElement>('.welcome-loading');
@@ -94,10 +105,89 @@ export function showWelcome(
     (document.activeElement as HTMLElement | null)?.blur();
   }
   // Tant que l'accueil est affiché, Échap fait entrer, et aucune touche n'atteint la visite.
+  // Pendant le film, Échap, Entrée ou Espace le passent seulement.
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') close();
+    if (filming) {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        endFilm();
+      }
+    } else if (e.key === 'Escape') close();
     e.stopPropagation();
   }
+
+  // --- Film d'ouverture ---------------------------------------------------------------
+  let filming = false;
+  /** Le film s'efface ; `instant` : d'un coup, quand il n'a pas pu passer. */
+  let endFilm = (_instant = false) => {};
+  if (actions.film) playFilm(actions.film);
+
+  function playFilm(video: HTMLVideoElement) {
+    filming = true;
+    box.classList.add('filming');
+    const film = el('div', 'welcome-film');
+    film.id = 'welcome-film';
+    film.append(video, button('welcome-skip', app.ui().welcomeSkip, () => endFilm()));
+    // Un clic n'importe où sur le film le passe aussi.
+    film.addEventListener('click', () => endFilm());
+    document.body.append(film);
+
+    endFilm = (instant = false) => {
+      if (!filming) return;
+      filming = false;
+      window.clearInterval(late);
+      box.classList.remove('filming');
+      film.classList.add('leaving');
+      if (instant) film.classList.add('instant');
+      setTimeout(() => {
+        video.pause();
+        film.remove();
+      }, instant ? 0 : FILM_FADE * 1000);
+      actions.onFilmEnd?.();
+      box.querySelector<HTMLElement>('.welcome-enter')?.focus();
+    };
+    // Le film se fond dans le musée un peu avant sa fin.
+    video.addEventListener('timeupdate', () => {
+      if (video.duration > 0 && video.currentTime >= video.duration - FILM_FADE_LEAD) endFilm();
+    });
+    video.addEventListener('ended', () => endFilm());
+    video.addEventListener('error', () => endFilm(true));
+    if (video.error) return endFilm(true);
+    // Un film que le réseau n'apporte pas cède la place à l'accueil. La patience se compte en secondes où la
+    // page a la main : un musée qui s'installe peut l'occuper un moment, sans que le film soit en cause.
+    let patience = FILM_WAIT;
+    const late = window.setInterval(() => {
+      if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA || video.currentTime > 0) window.clearInterval(late);
+      else if (--patience <= 0) endFilm(true);
+    }, 1000);
+    // Un navigateur qui refuse de le lancer tout seul (mode économie d'énergie, par exemple) : l'accueil, sans attendre.
+    video.play().catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) endFilm(true);
+    });
+  }
+
   window.addEventListener('keydown', onKey, true);
   render();
+}
+
+/** Le film se fond dans le musée en `FILM_FADE` secondes, à partir de `FILM_FADE_LEAD` secondes avant sa fin. */
+const FILM_FADE = 1.6;
+const FILM_FADE_LEAD = 1.2;
+/** Un film qui n'a pas de quoi démarrer au bout de ce temps (secondes où la page a la main) est abandonné. */
+const FILM_WAIT = 8;
+
+/**
+ * Commence à charger le film d'ouverture : sans le son, et lu dans la page, sans quoi les navigateurs
+ * refusent de le lancer tout seul. À appeler avant que le musée ne demande ses images.
+ */
+export function loadFilm(src: string): HTMLVideoElement {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.preload = 'auto';
+  video.src = src;
+  video.load();
+  return video;
 }

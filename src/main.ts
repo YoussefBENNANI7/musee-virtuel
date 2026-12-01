@@ -1,8 +1,9 @@
 import './style.css';
-import { showWelcome } from './accueil';
+import { loadFilm, showWelcome } from './accueil';
 import { AudioGuide } from './audio';
 import { loadMuseumList, showChooser } from './choix';
 import { withDecorOverrides } from './engine/decors';
+import { filmOf } from './engine/ouverture';
 import { detectQuality } from './engine/quality';
 import { resolveStyle } from './engine/styles';
 import { tr, type MuseumConfig } from './engine/types';
@@ -72,6 +73,11 @@ async function start() {
   const webgl = hasWebGL();
   const simple = params.get('vue') === 'simple' || !webgl;
   document.body.classList.toggle('simple', simple);
+  const welcome = !simple && params.get('accueil') !== 'non' && !preview;
+  // Le film d'ouverture (sauf pour qui a demandé moins d'animations ; sa version légère sur un petit écran)
+  // se charge avant tout le reste : les images du musée, demandées par dizaines, le retarderaient.
+  const filmSrc = welcome && !matchMedia('(prefers-reduced-motion: reduce)').matches ? filmOf(museum, base, Math.min(innerWidth, innerHeight) <= 600) : null;
+  const film = filmSrc ? loadFilm(filmSrc) : null;
   const view = simple ? startSimple(app, !webgl) : startVisit(app);
 
   // Un lien ramène à la page de choix quand plusieurs musées sont proposés.
@@ -116,9 +122,17 @@ async function start() {
   };
   if (simple) {
     // La vue simplifiée n'a ni accueil ni présentation.
-  } else if (params.get('accueil') !== 'non' && !preview) {
+  } else if (welcome) {
     view.intro?.(true);
-    showWelcome(app, { setLang, simpleView: switchView, progress: () => view.progress?.() ?? 1, onEnter: enter });
+    if (film) view.holdOpening?.(true);
+    showWelcome(app, {
+      setLang,
+      simpleView: switchView,
+      progress: () => view.progress?.() ?? 1,
+      onEnter: enter,
+      film,
+      onFilmEnd: () => view.holdOpening?.(false),
+    });
   } else {
     enter();
   }

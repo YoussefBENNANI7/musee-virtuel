@@ -518,16 +518,26 @@ export interface WelcomeShot {
   seconds?: number;
 }
 
+/** Film d'ouverture : il passe en plein écran, sans le son, avant l'écran d'accueil, puis se fond dans le musée. */
+export interface WelcomeVideo {
+  /** Fichier vidéo (MP4 ou WebM), depuis le dossier du musée. */
+  src: string;
+  /** Version plus légère, pour les petits écrans. */
+  small?: string;
+}
+
 /**
- * Ouverture de la visite : ce que montre la caméra derrière l'écran d'accueil. Elle part du premier plan,
- * passe par les suivants et se pose sur le dernier ; quand le visiteur entre, elle le rejoint en douceur à
- * son point de départ. Sans ouverture, le regard tourne lentement autour du point de départ.
+ * Ouverture de la visite. Un film peut passer d'abord (`video`). Puis, derrière l'écran d'accueil, la caméra
+ * part du premier plan (`camera`), passe par les suivants et se pose sur le dernier ; quand le visiteur entre,
+ * elle le rejoint en douceur à son point de départ. Sans plans, le regard tourne lentement autour du départ.
  */
 export interface WelcomeConfig {
-  /** Salle qui sert de repère aux plans. */
-  room: string;
-  /** Plans successifs de la caméra : au moins un. */
-  camera: WelcomeShot[];
+  /** Salle qui sert de repère aux plans (obligatoire avec des plans). */
+  room?: string;
+  /** Plans successifs de la caméra : au moins un, s'il y en a. */
+  camera?: WelcomeShot[];
+  /** Film d'ouverture. */
+  video?: WelcomeVideo;
 }
 
 export interface MuseumConfig {

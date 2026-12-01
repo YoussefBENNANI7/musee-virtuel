@@ -283,10 +283,22 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
 
   // --- Ouverture : la caméra derrière l'écran d'accueil ---------------------------
   if (museum.welcome !== undefined) {
-    const welcome = museum.welcome as Partial<MuseumConfig['welcome']> | null;
+    const welcome = museum.welcome as Partial<NonNullable<MuseumConfig['welcome']>> | null;
     const home = rooms.find((r) => r.id === welcome?.room);
+    const shots = welcome && typeof welcome === 'object' && (welcome.camera !== undefined || welcome.room !== undefined);
+    // Un film : un fichier vidéo du dossier du musée, sans détour par un dossier parent.
+    const film = (file: unknown) => typeof file === 'string' && /^[a-z0-9][a-z0-9/_.-]*\.(mp4|webm|m4v)$/i.test(file) && !file.includes('..');
     if (!welcome || typeof welcome !== 'object') error('Accueil', 'réglage de l\'ouverture illisible');
-    else if (!home) error('Accueil', `salle inconnue : "${welcome.room}"`);
+    else if (welcome.video === undefined && !shots) error('Accueil', 'l\'ouverture n\'a ni plan de caméra ni film');
+    if (welcome && typeof welcome === 'object' && welcome.video !== undefined) {
+      const video = welcome.video as Partial<NonNullable<MuseumConfig['welcome']>['video']> | null;
+      if (!video || typeof video !== 'object' || !film(video.src) || (video.small !== undefined && !film(video.small))) {
+        error('Accueil', 'film d\'ouverture : un fichier vidéo (.mp4 ou .webm) du dossier du musée, par exemple "videos/intro.mp4"');
+      }
+    }
+    if (!shots || !welcome) {
+      // Pas de plans de caméra : rien d'autre à vérifier.
+    } else if (!home) error('Accueil', `salle inconnue : "${welcome.room}"`);
     else if (!Array.isArray(welcome.camera) || !welcome.camera.length) error('Accueil', 'la caméra de l\'ouverture a besoin d\'au moins un plan');
     else {
       const point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v));

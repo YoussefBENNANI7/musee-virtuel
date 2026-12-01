@@ -66,15 +66,16 @@ export interface Opening {
 export function openingOf(museum: Pick<MuseumConfig, 'welcome' | 'rooms'>): Opening | null {
   const cfg = museum.welcome;
   const room = cfg && museum.rooms.find((r) => r.id === cfg.room);
-  if (!cfg || !room || !Array.isArray(cfg.camera) || !cfg.camera.length) return null;
+  const camera = cfg?.camera;
+  if (!room || !Array.isArray(camera) || !camera.length) return null;
   const [ox, oz] = room.position;
-  const poses = cfg.camera.map((shot) =>
+  const poses = camera.map((shot) =>
     lookAt([ox + shot.position[0], shot.position[1], oz + shot.position[2]], [ox + shot.look[0], shot.look[1], oz + shot.look[2]], shot.fov ?? WELCOME_FOV),
   );
   // Chaque regard est pris au plus près du précédent : la caméra ne fait jamais de tour sur elle-même.
   for (let i = 1; i < poses.length; i++) poses[i].yaw = nearestAngle(poses[i - 1].yaw, poses[i].yaw);
   const times = [0];
-  for (let i = 1; i < poses.length; i++) times.push(times[i - 1] + (cfg.camera[i].seconds ?? SHOT_SECONDS));
+  for (let i = 1; i < poses.length; i++) times.push(times[i - 1] + (camera[i].seconds ?? SHOT_SECONDS));
   return { poses, times, duration: times[times.length - 1] };
 }
 
@@ -91,6 +92,16 @@ export function openingPose(opening: Opening, seconds: number): Pose {
   while (i < times.length - 1 && times[i] < time) i++;
   const span = times[i] - times[i - 1];
   return mix(poses[i - 1], poses[i], span > 0 ? Math.min(1, (time - times[i - 1]) / span) : 1);
+}
+
+/**
+ * Adresse du film d'ouverture d'un musée (`base` : l'adresse de son dossier), ou null s'il n'en a pas.
+ * Sur un petit écran, sa version légère, s'il en a une.
+ */
+export function filmOf(museum: Pick<MuseumConfig, 'welcome'>, base: string, small: boolean): string | null {
+  const video = museum.welcome?.video;
+  if (!video?.src) return null;
+  return new URL(small && video.small ? video.small : video.src, base).href;
 }
 
 /** Durée (secondes) du trajet de la caméra vers le départ, selon la distance à parcourir et l'angle dont elle tourne. */

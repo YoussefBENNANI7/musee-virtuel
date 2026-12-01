@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLIGHT, SHOT_SECONDS, WELCOME_FOV, fitFov, flightSeconds, lookAt, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from '../../src/engine/ouverture';
+import { FLIGHT, SHOT_SECONDS, WELCOME_FOV, filmOf, fitFov, flightSeconds, lookAt, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from '../../src/engine/ouverture';
 import type { MuseumConfig } from '../../src/engine/types';
 
 const pose = (x: number, y: number, z: number, yaw = 0, pitch = 0, fov = 50): Pose => ({ x, y, z, yaw, pitch, fov });
@@ -51,6 +51,8 @@ describe('plan d’ouverture', () => {
     expect(openingOf(museum(undefined))).toBeNull();
     expect(openingOf(museum({ room: 'ailleurs', camera: [{ position: [0, 2, 0], look: [0, 2, -5] }] }))).toBeNull();
     expect(openingOf(museum({ room: 'galerie', camera: [] }))).toBeNull();
+    // Un film seul, sans plans : la caméra n'a pas d'ouverture à suivre.
+    expect(openingOf(museum({ video: { src: 'videos/intro.mp4' } }))).toBeNull();
   });
 
   it('se place depuis le centre de sa salle, et enchaîne les plans à leur durée', () => {
@@ -130,5 +132,20 @@ describe('entrée dans la visite', () => {
     expect(fitFov(46, 16 / 9, 68)).toBeLessThan(46);
     expect(fitFov(46, 1.2, 68)).toBeGreaterThan(46);
     expect(fitFov(46, 390 / 844, 82)).toBe(82);
+  });
+});
+
+describe('film d’ouverture', () => {
+  const base = 'https://exemple.org/museums/test/';
+  it('n’existe que si le musée en donne un', () => {
+    expect(filmOf(museum(undefined), base, false)).toBeNull();
+    expect(filmOf(museum({ room: 'galerie', camera: [{ position: [0, 2, 3], look: [0, 2, -5] }] }), base, false)).toBeNull();
+  });
+
+  it('se trouve dans le dossier du musée, en version légère sur un petit écran s’il en a une', () => {
+    const film = museum({ video: { src: 'videos/intro.mp4', small: 'videos/intro-720.mp4' } });
+    expect(filmOf(film, base, false)).toBe('https://exemple.org/museums/test/videos/intro.mp4');
+    expect(filmOf(film, base, true)).toBe('https://exemple.org/museums/test/videos/intro-720.mp4');
+    expect(filmOf(museum({ video: { src: 'videos/intro.mp4' } }), base, true)).toBe('https://exemple.org/museums/test/videos/intro.mp4');
   });
 });

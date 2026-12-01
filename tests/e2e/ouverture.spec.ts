@@ -22,6 +22,15 @@ const camera = (page: Page) =>
     return { x: c.position.x as number, y: c.position.y as number, z: c.position.z as number, fov: c.fov as number, yaw: m.controls.yaw as number };
   });
 const flying = (page: Page) => page.evaluate(() => (window as any).__museum.flying() as boolean);
+/** Petit film de mire, servi pour le film d'ouverture du musée de test (ou une erreur 404, pour un film introuvable). */
+const film = readFileSync(fileURLToPath(new URL('../fixtures/film.mp4', import.meta.url)));
+const serveFilm = (page: Page, missing = false) =>
+  page.route('**/museums/fixture/videos/**', (route) => (missing ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: 'video/mp4', body: film })));
+const withFilm = () => {
+  const museum = withOpening();
+  museum.welcome.video = { src: 'videos/film.mp4' };
+  return museum;
+};
 
 test('derrière l’accueil, la caméra suit le plan d’ouverture, puis rejoint le départ quand on entre', async ({ page }) => {
   const errors = await openMuseum(page, { welcome: true, museum: withOpening() });
@@ -77,3 +86,45 @@ test('qui a demandé moins d’animations voit le dernier plan, immobile, et ent
   expect(start.z).toBeCloseTo(2.5, 5);
   expect(start.y).toBeCloseTo(1.6, 5);
 });
+
+test('un film d’ouverture passe d’abord ; puis il se fond dans l’accueil, et la caméra part', async ({ page }) => {
+  await serveFilm(page);
+  const errors = await openMuseum(page, { welcome: true, museum: withFilm() });
+  await expect(page.locator('#welcome-film')).toBeVisible();
+  // Pendant le film, l'accueil attend, et la caméra aussi, sur son premier plan.
+  await expect(page.locator('.welcome-card')).toBeHidden();
+  const waiting = await camera(page);
+  expect(waiting.z).toBeCloseTo(3.6, 5);
+  await page.waitForTimeout(400);
+  expect((await camera(page)).z).toBeCloseTo(3.6, 5);
+  // Le film fini, il s'efface, l'accueil apparaît, et la caméra avance.
+  await expect(page.locator('#welcome-film')).toHaveCount(0);
+  await expect(page.locator('.welcome-card')).toBeVisible();
+  await expect(page.locator('.welcome-enter')).toBeFocused();
+  await expect.poll(async () => (await camera(page)).z, { timeout: 20_000 }).toBeLessThan(3.4);
+  expect(errors).toEqual([]);
+});
+
+test('le film d’ouverture se passe d’un clic, et cède la place s’il ne peut pas être lu', async ({ page }) => {
+  await serveFilm(page);
+  await openMuseum(page, { welcome: true, museum: withFilm() });
+  await page.locator('.welcome-skip').click();
+  await expect(page.locator('#welcome-film')).toHaveCount(0);
+  await expect(page.locator('.welcome-card')).toBeVisible();
+
+  // Film introuvable : l'accueil s'affiche quand même, sans attendre.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await serveFilm(page, true);
+  await openMuseum(page, { welcome: true, museum: withFilm() });
+  await expect(page.locator('#welcome-film')).toHaveCount(0, { timeout: 6_000 });
+  await expect(page.locator('.welcome-card')).toBeVisible();
+});
+
+test('qui a demandé moins d’animations n’a pas de film d’ouverture', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serveFilm(page);
+  await openMuseum(page, { welcome: true, museum: withFilm() });
+  await expect(page.locator('.welcome-card')).toBeVisible();
+  await expect(page.locator('#welcome-film')).toHaveCount(0);
+});
+
