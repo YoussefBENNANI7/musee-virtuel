@@ -2,10 +2,15 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Controls } from './engine/controls';
 import { ALONE_LAYER } from './engine/artworks';
+import { EYE_HEIGHT } from './engine/layout';
 import { SUN_AZIMUTH } from './engine/lighting';
 import { DEFAULT_BAKE, bakeTargets, exportBakeScene, layoutLightmap, loadLumiere, roomContext, type BakeSettings, type LumiereState } from './engine/lumiere';
 import { buildMap } from './engine/map';
 import { buildFloorReflection } from './engine/reflection';
+import { fitFov, flightSeconds, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from './engine/ouverture';
+
+/** Décalage de l'image, en fraction de l'écran (voir `openingShift`). */
+type Shift = { x: number; y: number };
 import { spoken } from './engine/narration';
 import { loc, tr, type ArtworkConfig, type RoomConfig, type TourConfig } from './engine/types';
 import { buildWorld, type PlacedArtwork } from './engine/world';
@@ -162,6 +167,11 @@ export function startVisit(app: App): View {
   let intro = false;
   // Pas de mouvement d'ouverture pour qui a demandé moins d'animations, ni sur un appareil modeste.
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || quality.tier === 'low';
+  // Plan d'ouverture du musée, s'il en a un : la caméra le suit derrière l'accueil, puis rejoint le départ.
+  const opening = openingOf(museum);
+  let openingTime = 0;
+  /** Trajet de la caméra jusqu'au point de départ, quand le visiteur entre ; l'image se recentre en chemin. */
+  let flight: { from: Pose; to: Pose; shift: Shift; seconds: number; time: number } | null = null;
 
   // --- Casque VR -----------------------------------------------------------
   const vr = setupVR({
@@ -174,6 +184,7 @@ export function startVisit(app: App): View {
     app,
     button: $('vr'),
     onStart() {
+      if (flight) land();
       inspect.close();
       closePanel();
       marker.visible = false;
@@ -663,15 +674,84 @@ export function startVisit(app: App): View {
   $('joystick').addEventListener('pointerdown', hideHelp, { once: true });
   window.addEventListener('keydown', hideHelp, { once: true });
 
+  // --- Ouverture -------------------------------------------------------------
+  /** Champ vertical de la visite sur cet écran : plus large sur un écran tenu en hauteur. */
+  function visitFov() {
+    return canvas.clientWidth < canvas.clientHeight ? 82 : 68;
+  }
+  /**
+   * Décalage de l'image pendant l'ouverture, en fraction de l'écran, comme l'objectif décentré d'un
+   * photographe : le sujet laisse la place au titre, à gauche sur un écran large, en bas sur un écran étroit.
+   */
+  function openingShift(): Shift {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    return w <= 640 || w < h ? { x: 0, y: 0.16 } : { x: 0.1, y: 0 };
+  }
+  /** Dernière pose montrée : la caméra n'est replacée (et l'image redessinée) que si quelque chose a changé. */
+  let shown = '';
+  /** Place la caméra sur une pose de l'ouverture, avec le champ et le décalage d'image donnés. */
+  function showPose(pose: Pose, fov: number, shift: Shift) {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const key = [pose.x, pose.y, pose.z, pose.yaw, pose.pitch, fov, shift.x, shift.y].map((v) => v.toFixed(5)).join(' ') + ` ${w}x${h}`;
+    if (key === shown) return;
+    shown = key;
+    camera.position.set(pose.x, pose.y, pose.z);
+    controls.yaw = pose.yaw;
+    controls.pitch = pose.pitch;
+    camera.rotation.set(pose.pitch, pose.yaw, 0);
+    camera.fov = fov;
+    if (shift.x || shift.y) camera.setViewOffset(w, h, -shift.x * w, shift.y * h, w, h);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    invalidate(300);
+  }
+  /** La pose de l'ouverture à cet instant, montrée avec le champ et le décalage qui conviennent à l'écran. */
+  function showOpening() {
+    const pose = openingNow();
+    showPose(pose, fitFov(pose.fov, camera.aspect, visitFov()), openingShift());
+  }
+  /** Pose de l'ouverture à montrer maintenant : immobile, sur son dernier plan, pour qui a demandé moins d'animations. */
+  function openingNow(): Pose {
+    return calm ? opening!.poses[opening!.poses.length - 1] : openingPose(opening!, openingTime);
+  }
+  /** Le visiteur entre : la caméra quitte l'ouverture et glisse jusqu'à son point de départ. */
+  function enterFromOpening() {
+    if (calm) return land();
+    const from: Pose = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: controls.yaw, pitch: controls.pitch, fov: camera.fov };
+    const to: Pose = { x: first.x, y: EYE_HEIGHT, z: first.z, yaw: nearestAngle(controls.yaw, first.yaw), pitch: 0, fov: visitFov() };
+    flight = { from, to, shift: openingShift(), seconds: flightSeconds(from, to), time: 0 };
+    // L'interface attend l'arrivée, comme elle attendait derrière l'accueil.
+    document.body.classList.add('entering');
+  }
+  /** Fin du trajet d'entrée, ou visiteur qui l'abrège : il est à son point de départ, et la visite lui obéit. */
+  function land() {
+    flight = null;
+    shown = '';
+    controls.teleport(first.x, first.z, first.yaw);
+    document.body.classList.remove('entering');
+    resize();
+  }
+  // Toucher la visite pendant le trajet d'entrée y fait arriver aussitôt.
+  const cutFlight = () => {
+    if (flight) land();
+  };
+  canvas.addEventListener('pointerdown', cutFlight);
+  canvas.addEventListener('wheel', cutFlight, { passive: true });
+  window.addEventListener('keydown', cutFlight);
+
   // --- Boucle de rendu -----------------------------------------------------
   function resize() {
+    // L'ouverture, si elle est en cours, se replace à l'image suivante, à la mesure du nouvel écran.
+    shown = '';
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     renderer.setSize(w, h, false);
     reflection?.resize(w * pixelRatio, h * pixelRatio);
     camera.aspect = w / h;
     // Sur un écran étroit, on élargit le champ pour garder la salle lisible. L'examen d'une pièce garde sa loupe.
-    camera.fov = inspect.lens(camera.aspect) ?? (w < h ? 82 : 68);
+    camera.fov = inspect.lens(camera.aspect) ?? visitFov();
     applyViewOffset();
     camera.updateProjectionMatrix();
     invalidate();
@@ -716,9 +796,23 @@ export function startVisit(app: App): View {
       if (performance.now() <= renderUntil) renderer.render(scene, camera);
       return;
     }
-    // Ouverture : derrière l'écran d'accueil, le regard parcourt lentement la salle.
-    if (intro && !calm) controls.yaw += dt * 0.07;
-    controls.update(dt);
+    if (intro && opening) {
+      // Ouverture : derrière l'écran d'accueil, la caméra suit le plan du musée.
+      if (!calm) openingTime += dt;
+      showOpening();
+    } else if (flight) {
+      // Le visiteur est entré : la caméra glisse jusqu'à son point de départ, et l'image se recentre.
+      flight.time += dt;
+      const t = Math.min(1, flight.time / flight.seconds);
+      const k = smooth(t);
+      const pose = mix(flight.from, flight.to, k);
+      showPose(pose, pose.fov, { x: flight.shift.x * (1 - k), y: flight.shift.y * (1 - k) });
+      if (t >= 1) land();
+    } else {
+      // Sans plan d'ouverture, le regard parcourt lentement la salle derrière l'accueil.
+      if (intro && !calm) controls.yaw += dt * 0.07;
+      controls.update(dt);
+    }
     const p = camera.position;
     const here = world.roomAt(p.x, p.z);
     if (here && here !== room) {
@@ -870,7 +964,7 @@ export function startVisit(app: App): View {
       return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
     };
     Object.assign(window, {
-      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
+      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, flying: () => flight !== null, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
         /** Salles éclairées par un atlas de lumière, une fois tout chargé. */
         lumiere: () => lumiere.then((state) => state.applied),
         /** Empreinte actuelle d'une salle : si elle diffère de celle de son atlas, la lumière est à recalculer. */
@@ -891,10 +985,19 @@ export function startVisit(app: App): View {
     },
     progress: () => world.artworks.filter((a) => a.ready).length / Math.max(1, world.artworks.length),
     intro(on) {
-      if (intro && !on && !calm) controls.glideTo(new THREE.Vector3(first.x, 0, first.z), first.yaw);
+      if (on && !intro && opening) {
+        openingTime = 0;
+        showOpening();
+      }
+      if (intro && !on) {
+        if (opening) enterFromOpening();
+        else if (!calm) controls.glideTo(new THREE.Vector3(first.x, 0, first.z), first.yaw);
+      }
       intro = on;
     },
     present(tourId) {
+      // Une présentation part du point de départ : le trajet d'entrée s'achève d'un coup.
+      if (flight) land();
       const cfg = tours.find((t) => t.id === tourId);
       if (cfg) startPresentation(cfg);
     },

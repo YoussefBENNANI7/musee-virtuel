@@ -576,20 +576,26 @@ body:not(.simple) .tools select:hover {
   color: var(--muted);
 }
 
-/* --- Écran d'accueil : le musée reste visible derrière un voile clair --------- */
+/* --- Écran d'accueil : le musée en plein écran, comme le premier plan d'un film --- */
 .welcome {
   position: fixed;
   inset: 0;
   z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  padding: max(28px, env(safe-area-inset-top)) clamp(24px, 6vw, 96px) max(clamp(32px, 8vh, 88px), env(safe-area-inset-bottom));
   overflow-y: auto;
-  /* Le voile laisse deviner le musée, dont le regard parcourt lentement la salle d'entrée. */
-  background: rgba(248, 244, 233, 0.8);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-  transition: opacity 0.5s;
+  color: #fff;
+  /* Le musée reste net : seuls le bas et la gauche de l'image s'assombrissent, pour que le titre se lise, même
+     sur une salle claire ; les bords s'estompent. */
+  background:
+    linear-gradient(to right, rgba(14, 11, 8, 0.5) 0%, rgba(14, 11, 8, 0) 60%),
+    linear-gradient(to top, rgba(14, 11, 8, 0.92) 0%, rgba(14, 11, 8, 0.7) 30%, rgba(14, 11, 8, 0.3) 56%, rgba(14, 11, 8, 0.06) 80%, rgba(14, 11, 8, 0.2) 100%),
+    radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.38) 100%);
+  transition: opacity 0.8s;
+  /* Une teinte claire de l'accent du musée : elle se lit sur l'image sombre. */
+  --welcome-accent: #e3c58b;
+  --welcome-accent: color-mix(in srgb, var(--accent) 48%, #fff);
 }
 .welcome.leaving {
   opacity: 0;
@@ -598,74 +604,82 @@ body:not(.simple) .tools select:hover {
 .welcoming .bar,
 .welcoming .help,
 .welcoming .joystick,
-.welcoming .minimap {
+.welcoming .minimap,
+.entering .bar,
+.entering .help,
+.entering .joystick,
+.entering .minimap {
   visibility: hidden;
 }
+/* Posée en bas de l'écran ; si elle ne tient pas en hauteur, elle défile depuis son début. */
 .welcome-card {
-  width: min(560px, 100%);
-  text-align: center;
+  width: min(720px, 100%);
+  margin-top: auto;
+  text-align: left;
 }
 .welcome-emblem {
-  width: 46px;
-  height: 46px;
-  margin: 0 auto 22px;
-  background: var(--accent);
+  width: 40px;
+  height: 40px;
+  margin: 0 0 20px;
+  background: var(--welcome-accent);
   -webkit-mask: var(--i-star) center / contain no-repeat;
   mask: var(--i-star) center / contain no-repeat;
 }
 .welcome-kicker {
   margin: 0;
-  font: 500 0.74rem system-ui, sans-serif;
-  letter-spacing: 0.28em;
+  font: 600 0.76rem system-ui, sans-serif;
+  letter-spacing: 0.32em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--welcome-accent);
 }
 .welcome-title {
-  margin: 18px 0 14px;
-  font-size: clamp(2.6rem, 8vw, 4.6rem);
+  margin: 16px 0 14px;
+  font-size: clamp(2.6rem, 6.2vw, 5.6rem);
   font-weight: 400;
   line-height: 1.02;
   letter-spacing: -0.015em;
   text-wrap: balance;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
 }
 .welcome-stats {
   margin: 0;
   font-style: italic;
-  font-size: 1.1rem;
-  color: var(--muted);
+  font-size: 1.15rem;
+  color: rgba(255, 255, 255, 0.8);
 }
 .welcome-enter {
-  margin: 34px 0 30px;
-  padding: 17px 38px;
-  border: 1px solid var(--green);
-  background: var(--green);
-  color: var(--paper);
-  font: 600 0.8rem system-ui, sans-serif;
-  letter-spacing: 0.2em;
+  margin: 30px 0 14px;
+  padding: 18px 40px;
+  border: 1px solid var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 0.8rem system-ui, sans-serif;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
   cursor: pointer;
 }
 .welcome-enter:hover {
   background: transparent;
-  color: var(--green);
+  color: #fff;
 }
+.welcome-enter:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 4px;
+}
+/* Les gestes à connaître, en petit. */
 .welcome-how {
   margin: 0;
-  padding: 18px 0;
-  border-top: 1px solid #cfc6b3;
-  border-bottom: 1px solid #cfc6b3;
+  padding: 0;
   list-style: none;
-  font-style: italic;
-  line-height: 1.9;
-  color: #3d3a34;
+  font: 0.86rem/1.65 system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.72);
 }
 .welcome-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  margin-top: 18px;
+  gap: 12px 26px;
+  margin-top: 16px;
 }
 .welcome-langs {
   display: inline-flex;
@@ -677,7 +691,7 @@ body:not(.simple) .tools select:hover {
   border: 0;
   border-bottom: 1px solid transparent;
   background: none;
-  color: var(--green);
+  color: rgba(255, 255, 255, 0.82);
   font: 600 0.72rem system-ui, sans-serif;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -685,7 +699,31 @@ body:not(.simple) .tools select:hover {
 }
 .welcome-simple,
 .welcome-langs button[aria-pressed='true'] {
-  border-bottom-color: var(--green);
+  border-bottom-color: rgba(255, 255, 255, 0.5);
+}
+.welcome-simple:hover,
+.welcome-langs button:hover {
+  color: #fff;
+}
+/* Sur un écran étroit, tout se centre ; les gestes, que la bulle d'aide redit une fois entré, laissent l'image respirer. */
+@media (max-width: 640px) {
+  .welcome {
+    background:
+      linear-gradient(to top, rgba(14, 11, 8, 0.92) 0%, rgba(14, 11, 8, 0.72) 34%, rgba(14, 11, 8, 0.3) 58%, rgba(14, 11, 8, 0.06) 80%, rgba(14, 11, 8, 0.2) 100%),
+      radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.38) 100%);
+  }
+  .welcome-card {
+    text-align: center;
+  }
+  .welcome-how {
+    display: none;
+  }
+  .welcome-emblem {
+    margin: 0 auto 18px;
+  }
+  .welcome-foot {
+    justify-content: center;
+  }
 }
 
 /* --- Grand écran : ce qui flotte se range à gauche de la fiche ----------------- */
@@ -1121,6 +1159,7 @@ html:has(body.simple) {
   pointer-events: none;
 }
 .welcoming .toast,
+.entering .toast,
 .inspecting .toast {
   visibility: hidden;
 }
@@ -1202,30 +1241,32 @@ html:has(body.simple) {
 }
 
 /* --- Accueil : avancée du chargement des œuvres ------------------------------------ */
-.welcome-enter {
-  margin-bottom: 14px;
-}
 .welcome-loading {
   width: min(260px, 80%);
-  margin: 0 auto 22px;
+  margin: 0 0 16px;
   font: 500 0.72rem system-ui, sans-serif;
   letter-spacing: 0.08em;
-  color: var(--muted);
+  color: rgba(255, 255, 255, 0.7);
   transition: opacity 0.6s;
+}
+@media (max-width: 640px) {
+  .welcome-loading {
+    margin: 0 auto 16px;
+  }
 }
 .welcome-loading .track {
   position: relative;
   display: block;
   height: 2px;
   margin-top: 8px;
-  background: #d9d0bc;
+  background: rgba(255, 255, 255, 0.22);
   overflow: hidden;
 }
 .welcome-loading .track::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--green);
+  background: var(--welcome-accent);
   transform-origin: left;
   transform: scaleX(var(--part, 0));
   transition: transform 0.3s;

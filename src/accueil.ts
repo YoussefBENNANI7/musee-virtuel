@@ -3,7 +3,9 @@ import type { App } from './ui';
 
 /**
  * Écran d'accueil de la visite 3D : le nom du musée, ce qu'il contient, les gestes à connaître,
- * puis le bouton d'entrée. Le musée reste visible derrière un voile clair.
+ * puis le bouton d'entrée. Le musée occupe tout l'écran, comme le premier plan d'un film : le titre
+ * se pose sur l'image, dont seul le bas s'assombrit. Derrière, la caméra suit le plan d'ouverture du
+ * musée (`welcome`), ou tourne lentement autour du point de départ.
  * `?accueil=non` dans l'adresse ouvre directement la visite.
  */
 export function showWelcome(
@@ -87,7 +89,7 @@ export function showWelcome(
     window.removeEventListener('keydown', onKey, true);
     box.classList.add('leaving');
     document.body.classList.remove('welcoming');
-    setTimeout(() => box.remove(), 500);
+    setTimeout(() => box.remove(), 800);
     // Le clavier revient à la visite : les flèches déplacent le visiteur.
     (document.activeElement as HTMLElement | null)?.blur();
   }

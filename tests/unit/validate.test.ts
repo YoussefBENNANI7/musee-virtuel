@@ -567,3 +567,38 @@ describe('pages qui s’envolent', () => {
     expect(fresh(withPages({ position: [0, 0], images: 'a.webp' }))).toEqual(['Salle "galerie" : pages volantes : "images" doit être une liste de fichiers']);
   });
 });
+
+describe('ouverture de la visite', () => {
+  const withWelcome = (welcome: unknown) => {
+    const museum = fixture();
+    (museum as { welcome?: unknown }).welcome = welcome;
+    return museum;
+  };
+  const shot = (position: number[], look = [0, 1.8, -4], more = {}) => ({ position, look, ...more });
+
+  it('accepte une caméra qui avance dans le musée', () => {
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 2.2, 3.5], [0, 1.8, -4], { fov: 45 }), shot([0, 1.9, 1], [0, 1.7, -4], { seconds: 6 })] }))).toEqual([]);
+    // Un plan peut se tenir dans une autre salle que celle qui sert de repère.
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([10, 2, 0], [10, 2, -5])] }))).toEqual([]);
+  });
+
+  it('refuse une salle inconnue, une caméra sans plan, ou des plans mal écrits', () => {
+    expect(errorsOf(withWelcome({ room: 'nulle-part', camera: [shot([0, 2, 0])] }))).toEqual(['Accueil : salle inconnue : "nulle-part"']);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [] }))).toEqual(["Accueil : la caméra de l'ouverture a besoin d'au moins un plan"]);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [{ position: [0, 2], look: [0, 2, -4] }] }))).toEqual([
+      'Accueil, plan 1 : la position de la caméra et le point regardé ont chacun trois nombres : x, hauteur, z',
+    ]);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 2, 0], [0, 2, 0])] }))).toEqual(['Accueil, plan 1 : le point regardé se confond avec la caméra']);
+  });
+
+  it('garde la caméra dans le musée, entre le sol et le plafond, avec un champ et une durée raisonnables', () => {
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 2, 30])] }))).toEqual(['Accueil, plan 1 : la caméra est hors du musée']);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 4.1, 0])] }))).toEqual([
+      'Accueil, plan 1 : la caméra se tient entre 0,3 m du sol et 0,2 m sous le plafond (4.2 m dans la salle "hall")',
+    ]);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 2, 0], [0, 2, -4], { fov: 120 })] }))).toEqual(['Accueil, plan 1 : le champ de la caméra va de 20 à 90 degrés']);
+    expect(errorsOf(withWelcome({ room: 'hall', camera: [shot([0, 2, 0]), shot([0, 2, 1], [0, 2, -4], { seconds: 0 })] }))).toEqual([
+      'Accueil, plan 2 : la durée du trajet va de plus de 0 à 300 secondes',
+    ]);
+  });
+});

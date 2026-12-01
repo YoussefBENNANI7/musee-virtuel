@@ -506,6 +506,30 @@ export interface ThemeConfig {
   accent?: string;
 }
 
+/** Un plan de la caméra d'ouverture, dans le repère de la salle de l'accueil (depuis son centre). */
+export interface WelcomeShot {
+  /** Position de la caméra : x, hauteur au-dessus du sol, z (mètres). */
+  position: [number, number, number];
+  /** Point qu'elle regarde, dans le même repère. */
+  look: [number, number, number];
+  /** Champ vertical, en degrés, pour un écran 16:10 ; il s'adapte aux autres écrans. Par défaut : 50. */
+  fov?: number;
+  /** Durée du trajet depuis le plan précédent, en secondes. Par défaut : 30. Sans effet sur le premier plan. */
+  seconds?: number;
+}
+
+/**
+ * Ouverture de la visite : ce que montre la caméra derrière l'écran d'accueil. Elle part du premier plan,
+ * passe par les suivants et se pose sur le dernier ; quand le visiteur entre, elle le rejoint en douceur à
+ * son point de départ. Sans ouverture, le regard tourne lentement autour du point de départ.
+ */
+export interface WelcomeConfig {
+  /** Salle qui sert de repère aux plans. */
+  room: string;
+  /** Plans successifs de la caméra : au moins un. */
+  camera: WelcomeShot[];
+}
+
 export interface MuseumConfig {
   id: string;
   name: L10n;
@@ -515,6 +539,8 @@ export interface MuseumConfig {
   style?: StyleId;
   theme?: ThemeConfig;
   start: { room: string; position: [number, number]; yaw: number };
+  /** Ouverture de la visite, derrière l'écran d'accueil. */
+  welcome?: WelcomeConfig;
   rooms: RoomConfig[];
   doors: DoorConfig[];
   tours?: TourConfig[];

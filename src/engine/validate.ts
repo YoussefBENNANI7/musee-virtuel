@@ -281,6 +281,33 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
     }
   }
 
+  // --- Ouverture : la caméra derrière l'écran d'accueil ---------------------------
+  if (museum.welcome !== undefined) {
+    const welcome = museum.welcome as Partial<MuseumConfig['welcome']> | null;
+    const home = rooms.find((r) => r.id === welcome?.room);
+    if (!welcome || typeof welcome !== 'object') error('Accueil', 'réglage de l\'ouverture illisible');
+    else if (!home) error('Accueil', `salle inconnue : "${welcome.room}"`);
+    else if (!Array.isArray(welcome.camera) || !welcome.camera.length) error('Accueil', 'la caméra de l\'ouverture a besoin d\'au moins un plan');
+    else {
+      const point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v));
+      welcome.camera.forEach((shot, i) => {
+        const where = `Accueil, plan ${i + 1}`;
+        if (!point(shot?.position) || !point(shot?.look)) {
+          error(where, 'la position de la caméra et le point regardé ont chacun trois nombres : x, hauteur, z');
+          return;
+        }
+        const [x, y, z] = shot.position;
+        const [lx, ly, lz] = shot.look;
+        if (Math.hypot(lx - x, ly - y, lz - z) < 0.1) error(where, 'le point regardé se confond avec la caméra');
+        const inRoom = layout.roomAt(home.position[0] + x, home.position[1] + z);
+        if (!inRoom) error(where, 'la caméra est hors du musée');
+        else if (y < 0.3 || y > inRoom.size[1] - 0.2) error(where, `la caméra se tient entre 0,3 m du sol et 0,2 m sous le plafond (${inRoom.size[1]} m dans la salle "${inRoom.id}")`);
+        if (shot.fov !== undefined && !(typeof shot.fov === 'number' && shot.fov >= 20 && shot.fov <= 90)) error(where, 'le champ de la caméra va de 20 à 90 degrés');
+        if (shot.seconds !== undefined && !(typeof shot.seconds === 'number' && shot.seconds > 0 && shot.seconds <= 300)) error(where, 'la durée du trajet va de plus de 0 à 300 secondes');
+      });
+    }
+  }
+
   // --- Œuvres ------------------------------------------------------------------
   const artIds = new Set<string>();
   for (const room of rooms) {
