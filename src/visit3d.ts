@@ -8,9 +8,6 @@ import { DEFAULT_BAKE, bakeTargets, exportBakeScene, layoutLightmap, loadLumiere
 import { buildMap } from './engine/map';
 import { buildFloorReflection } from './engine/reflection';
 import { fitFov, flightSeconds, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from './engine/ouverture';
-
-/** Décalage de l'image, en fraction de l'écran (voir `openingShift`). */
-type Shift = { x: number; y: number };
 import { spoken } from './engine/narration';
 import { loc, tr, type ArtworkConfig, type RoomConfig, type TourConfig } from './engine/types';
 import { buildWorld, type PlacedArtwork } from './engine/world';
@@ -20,6 +17,9 @@ import { setupInspect } from './inspect';
 import { $, metaLine, renderCredit, renderSourcePhoto, type App, type View } from './ui';
 import { setupVR } from './vr';
 import { setupZoom } from './zoom';
+
+/** Décalage de l'image, en fraction de l'écran (voir `openingShift`). */
+type Shift = { x: number; y: number };
 
 /** L'eau d'une fontaine s'anime à 30 images par seconde, quand elle est en vue à moins de 20 m. */
 const WATER_FPS = 30;

@@ -705,6 +705,12 @@ body:not(.simple) .tools select:hover {
 .welcome-langs button:hover {
   color: #fff;
 }
+/* Sur un écran bas (téléphone tenu en largeur), les gestes, que la bulle d'aide redit une fois entré, laissent la place. */
+@media (max-height: 500px) {
+  .welcome-how {
+    display: none;
+  }
+}
 /* Sur un écran étroit, tout se centre ; les gestes, que la bulle d'aide redit une fois entré, laissent l'image respirer. */
 @media (max-width: 640px) {
   .welcome {
