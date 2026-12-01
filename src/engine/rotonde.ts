@@ -237,6 +237,39 @@ function latticeTexture(quality: Quality, frame?: string): THREE.Texture {
   );
 }
 
+/** Rosace du sommet d'une coupole rayonnante : une étoile dorée à seize branches, cernée d'un anneau d'or, sur le fond de la résille. */
+function roseTexture(quality: Quality, frame?: string): THREE.Texture {
+  return canvasTexture(
+    Math.min(512, quality.textureSize),
+    (g, s) => {
+      const c = s / 2;
+      g.fillStyle = frame ?? '#120b06';
+      g.fillRect(0, 0, s, s);
+      const light = g.createRadialGradient(c, c, 0, c, c, c);
+      light.addColorStop(0, '#fff3d6');
+      light.addColorStop(1, '#e0a24e');
+      g.fillStyle = light;
+      g.beginPath();
+      for (let i = 0; i < 32; i++) {
+        const d = i % 2 ? c * 0.52 : c * 0.86;
+        const a = (i * Math.PI) / 16;
+        g[i ? 'lineTo' : 'moveTo'](c + Math.cos(a) * d, c + Math.sin(a) * d);
+      }
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#e9b869';
+      g.lineWidth = s * 0.03;
+      g.beginPath();
+      g.arc(c, c, c * 0.96, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = frame ?? '#120b06';
+      starPath(g, c, c, c * 0.22);
+      g.fill();
+    },
+    quality,
+  );
+}
+
 /** Étoffe de la frise : un tissage serré, à peine visible, sur un fond uni. */
 function clothTexture(quality: Quality): THREE.Texture {
   const texture = canvasTexture(
@@ -377,18 +410,28 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
   }
 
   // --- Coupole ajourée ---------------------------------------------------------
-  // Une calotte dont la résille est plaquée vue de dessous : les étoiles restent régulières.
+  // Une calotte dont la résille est plaquée vue de dessous. En quadrillage, les étoiles restent régulières ; en
+  // couronnes (`domePattern: "radial"`), la résille suit une spirale logarithmique : chaque couronne d'étoiles est
+  // plus petite que la précédente, sans les déformer, et elles se resserrent vers une rosace au sommet.
   const rise = Math.min(room.size[1] - H - 0.25, R * 0.4);
-  const RINGS = 20;
+  const radial = room.rotunda!.domePattern === 'radial';
   const TURNS = 96;
   const TILE = 1.35;
+  /** Couronnes d'étoiles autour de la coupole, en mode rayonnant. */
+  const SECTORS = 24;
+  /** Rayon de la rosace du sommet, en part du rayon de la coupole. */
+  const ROSE = 0.1;
+  const rings = radial
+    ? [0, ...Array.from({ length: 41 }, (_, i) => ROSE * 0.85 * (1 / (ROSE * 0.85)) ** (i / 40))]
+    : Array.from({ length: 21 }, (_, i) => i / 20);
+  const RINGS = rings.length - 1;
   const position: number[] = [];
   const uv: number[] = [];
   const color: number[] = [];
   const index: number[] = [];
-  for (let i = 0; i <= RINGS; i++) {
-    const t = i / RINGS;
-    const y = H + rise * Math.sqrt(1 - t * t);
+  const heightAt = (t: number) => H + rise * Math.sqrt(Math.max(0, 1 - t * t));
+  for (const t of rings) {
+    const y = heightAt(t);
     // Le ciel de la coupole est plus lumineux en son centre qu'à sa naissance ; `dome` en règle l'éclat tel que l'œil
     // le perçoit (d'où la puissance : à 0,5, la coupole paraît deux fois moins vive).
     const glow = (0.16 + 0.6 * (1 - t * t) ** 1.5) * (room.rotunda!.dome ?? 1) ** 2.2;
@@ -397,7 +440,8 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
       const x = Math.cos(a) * R * t;
       const z = Math.sin(a) * R * t;
       position.push(x, y, z);
-      uv.push(x / TILE + 0.5, z / TILE + 0.5);
+      if (radial) uv.push((j / TURNS) * SECTORS, (SECTORS / (2 * Math.PI)) * Math.log(Math.max(t, ROSE * 0.5)));
+      else uv.push(x / TILE + 0.5, z / TILE + 0.5);
       color.push(glow, glow, glow);
     }
   }
@@ -415,6 +459,17 @@ export function buildRotunda(room: RoomConfig, decor: Decor, quality: Quality, e
   const dome = new THREE.Mesh(domeGeometry, new THREE.MeshBasicMaterial({ map: latticeTexture(quality, palette.lattice), vertexColors: true, side: THREE.DoubleSide, toneMapped: false }));
   dome.raycast = noRaycast;
   group.add(dome);
+  if (radial) {
+    // La rosace du sommet : une étoile à seize branches, dorée, juste sous la calotte.
+    const rose = new THREE.Mesh(
+      new THREE.CircleGeometry(R * ROSE, 64),
+      new THREE.MeshBasicMaterial({ map: roseTexture(quality, palette.lattice), color: new THREE.Color(1, 1, 1).multiplyScalar(0.76 * (room.rotunda!.dome ?? 1) ** 2.2), side: THREE.DoubleSide, toneMapped: false }),
+    );
+    rose.rotation.x = Math.PI / 2;
+    rose.position.y = heightAt(ROSE) - 0.01;
+    rose.raycast = noRaycast;
+    group.add(rose);
+  }
 
   // --- Sol : anneaux de laiton incrustés ----------------------------------------
   const inlay = new THREE.MeshBasicMaterial({ color: painted('#c9a04f', 1.2), toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });

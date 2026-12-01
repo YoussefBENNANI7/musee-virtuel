@@ -116,6 +116,7 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
         else if (!isColor(color)) error(where, `rotonde : couleur invalide pour "${part}" : "${color}" (attendu : "#rrggbb")`);
       }
       if (room.rotunda.labelsBelow !== undefined && typeof room.rotunda.labelsBelow !== 'boolean') error(where, 'rotonde : indiquez true ou false dans "labelsBelow"');
+      if (room.rotunda.domePattern !== undefined && room.rotunda.domePattern !== 'grid' && room.rotunda.domePattern !== 'radial') error(where, 'rotonde : dessin de coupole inconnu dans "domePattern" ("grid" ou "radial")');
       const frieze = room.rotunda.frieze;
       if (frieze !== undefined) {
         if (!(frieze.from >= 0.3 && frieze.to > frieze.from + 0.2 && frieze.to <= 3.3)) error(where, 'rotonde : frise invalide (de 0,3 m à 3,3 m de haut, sur 20 cm au moins)');
@@ -279,6 +280,11 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
     for (const room of rooms) {
       if (!reachable.has(room.id)) error(`Salle "${room.id}"`, 'inaccessible depuis la salle de départ : aucune porte n\'y mène');
     }
+  }
+
+  for (const room of rooms) {
+    const bottom = room.cubes?.bottom;
+    if (bottom !== undefined && (typeof bottom !== 'string' || !bottom || /^[a-z]+:|^\/|\.\./i.test(bottom))) error(`Salle "${room.id}"`, 'cubes : "bottom" doit être une image du dossier du musée, par exemple "images/logo.webp"');
   }
 
   // --- Ouverture : la caméra derrière l'écran d'accueil ---------------------------

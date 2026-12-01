@@ -148,9 +148,10 @@ export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallT
 
 /**
  * Cubes suspendus : une grappe de cubes blancs pendus au plafond à des hauteurs différentes,
- * dont les quatre faces portent une photographie. `base` : adresse du dossier du musée.
+ * dont les quatre faces portent une photographie, et le dessous, s'il est donné, une même image (un logo, vu
+ * d'en bas). `base` : adresse du dossier du musée.
  */
-export function buildPhotoCubes(cfg: { position: [number, number]; images: string[] }, room: RoomConfig, decor: Decor, base: string, onLoad: () => void): THREE.Group {
+export function buildPhotoCubes(cfg: { position: [number, number]; images: string[]; bottom?: string }, room: RoomConfig, decor: Decor, base: string, onLoad: () => void): THREE.Group {
   const group = new THREE.Group();
   group.position.set(room.position[0] + cfg.position[0], 0, room.position[1] + cfg.position[1]);
   const top = room.size[1];
@@ -159,6 +160,18 @@ export function buildPhotoCubes(cfg: { position: [number, number]; images: strin
   const white = new THREE.MeshBasicMaterial({ color: new THREE.Color('#e9e6e0').multiplyScalar(level), toneMapped: false });
   const wire = new THREE.MeshBasicMaterial({ color: '#8d8a84', toneMapped: false });
   const loader = new THREE.TextureLoader();
+  // Le dessous, commun à tous les cubes.
+  let under = white;
+  if (cfg.bottom) {
+    under = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(level), toneMapped: false });
+    const material = under;
+    loader.load(new URL(cfg.bottom, base).href, (texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      material.map = texture;
+      material.needsUpdate = true;
+      onLoad();
+    });
+  }
   // Disposition figée : la grappe est la même à chaque visite.
   const spots = [[-0.9, 0.2, 0.62], [0.1, -0.5, 0.86], [0.95, 0.35, 0.7], [-0.35, 0.75, 0.42], [0.55, -0.15, 0.5], [-1.15, -0.55, 0.36], [1.3, -0.6, 0.3], [0.05, 0.3, 0.2], [0.75, 0.9, 0.12], [-0.7, -0.05, 0.05]];
   cfg.images.slice(0, spots.length).forEach((image, i) => {
@@ -171,7 +184,7 @@ export function buildPhotoCubes(cfg: { position: [number, number]; images: strin
       face.needsUpdate = true;
       onLoad();
     });
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(side, side, side), [face, face, white, white, face, face]);
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(side, side, side), [face, face, white, under, face, face]);
     cube.position.set(x, y, z);
     cube.rotation.y = ((i * 37) % 60) * 0.02 - 0.5;
     cube.raycast = () => {};

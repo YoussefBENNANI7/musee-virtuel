@@ -249,6 +249,11 @@ export interface RotundaConfig {
    * les œuvres ; au-delà de 1, elle éclaire la salle comme un plafond lumineux.
    */
   dome?: number;
+  /**
+   * Dessin de la coupole : "grid", des étoiles en quadrillage régulier (par défaut) ; "radial", des couronnes
+   * d'étoiles qui se resserrent vers le sommet, autour d'une rosace, comme les coupoles de bois doré andalouses.
+   */
+  domePattern?: 'grid' | 'radial';
   /** Clarté de la paroi de coffres, de 0 à 2 : 1 par défaut ; moins, elle recule dans l'ombre ; plus, pour une salle claire. */
   safes?: number;
   /**
@@ -446,7 +451,8 @@ export interface RoomConfig {
   /** Murs longés par un comptoir de banque à guichets : bois, plateau de pierre, montants et lisse de laiton. */
   counters?: WallId[];
   /** Cubes suspendus au plafond, dont les faces portent des photographies. */
-  cubes?: { position: [number, number]; images: string[] };
+  /** Cubes suspendus : leurs photographies sur les côtés, et, facultative, une image sous chacun (`bottom`), vue d'en bas. */
+  cubes?: { position: [number, number]; images: string[]; bottom?: string };
   /** Pages qui s'envolent au-dessus d'un point de la salle (un grand livre ouvert) : voir FlyingPagesConfig. */
   flyingPages?: FlyingPagesConfig;
   /** Présentation de la salle, que le visiteur écoute en y entrant. `audio` : enregistrement par langue. */

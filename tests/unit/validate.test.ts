@@ -625,3 +625,24 @@ describe('film d’ouverture', () => {
   });
 });
 
+describe('dessous des cubes et coupole en couronnes', () => {
+  it('accepte une image sous les cubes et une coupole rayonnante, refuse le reste', () => {
+    const museum = fixture();
+    const room = museum.rooms.find((r) => r.id === 'galerie')!;
+    room.cubes = { position: [0, 0], images: ['images/a.webp'], bottom: 'images/logo.webp' };
+    expect(errorsOf(museum)).toEqual([]);
+    room.cubes.bottom = 'https://exemple.org/logo.webp';
+    expect(errorsOf(museum)).toEqual(['Salle "galerie" : cubes : "bottom" doit être une image du dossier du musée, par exemple "images/logo.webp"']);
+  });
+
+  it('refuse un dessin de coupole inconnu', () => {
+    const museum = fixture();
+    const room = museum.rooms.find((r) => r.id === 'rotonde')!;
+    room.rotunda = { ...(room.rotunda ?? {}), domePattern: 'radial' };
+    const before = errorsOf(museum);
+    expect(before).toEqual([]);
+    (room.rotunda as { domePattern: string }).domePattern = 'spirale';
+    expect(errorsOf(museum)).toEqual(['Salle "rotonde" : rotonde : dessin de coupole inconnu dans "domePattern" ("grid" ou "radial")']);
+  });
+});
+

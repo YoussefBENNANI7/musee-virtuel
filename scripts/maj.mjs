@@ -49,7 +49,7 @@ export const BACKUP_DIR = join(ROOT, 'musees-sauvegardes');
 const ROOM_FIELDS = ['name', 'intro', 'decor', 'wall', 'ceiling', 'soffit', 'light', 'benches', 'lanterns', 'counters', 'cubes', 'flyingPages', 'zones', 'lettering', 'autoHang', 'music'];
 
 /** Réglages d'une rotonde qu'un paquet peut retoucher : sa mise en scène, pas sa forme ni sa porte. */
-const ROTUNDA_FIELDS = ['dome', 'safes', 'frieze', 'niches', 'palette', 'labelsBelow'];
+const ROTUNDA_FIELDS = ['dome', 'domePattern', 'safes', 'frieze', 'niches', 'palette', 'labelsBelow'];
 /** Ce qu'un paquet peut retoucher d'une vitrine : son titre, pas sa place. */
 const VITRINE_FIELDS = ['title'];
 
@@ -237,7 +237,7 @@ export function planUpdate(museumId, packageDir, museumsDir = MUSEUMS_DIR) {
   // Une salle retouchée doit, elle aussi, trouver ses fichiers (photographies des cubes, voix de l'introduction, musique).
   for (const room of updated.rooms) {
     if (!roomPatches[room.id]) continue;
-    const files = [...(room.cubes?.images ?? []), ...(room.flyingPages?.images ?? []), ...(isPlain(room.intro?.audio) ? Object.values(room.intro.audio) : []), ...(isPlain(room.music) ? [room.music.src] : [])];
+    const files = [...(room.cubes?.images ?? []), ...(room.cubes?.bottom ? [room.cubes.bottom] : []), ...(room.flyingPages?.images ?? []), ...(isPlain(room.intro?.audio) ? Object.values(room.intro.audio) : []), ...(isPlain(room.music) ? [room.music.src] : [])];
     for (const file of files)
       if (typeof file === 'string' && !arriving.has(file) && !existsSync(join(folder, file))) throw new Error(`la salle « ${room.id} » attendrait un fichier qui n'existe pas : ${file}`);
   }
