@@ -957,6 +957,21 @@ Demande du porteur : revoir tous les objets en 3D (« une touche de réalisme, d
 - **Tests** : 386 tests unitaires (6 nouveaux : place de la tablette, console, regard, recul) et 121 tests dans un navigateur (deux adaptés : la tablette, sa place et son orientation, l'arrivée du côté du cartel, la tablette tout entière à l'écran hors de la fiche ; l'examen sur son plateau, avec son cartel).
 - **Remis au porteur** : une planche privée, avant et après, sur ordinateur et sur téléphone.
 
+### Objets en 3D, lot 2 : les objets, un par un (4 décembre 2026)
+
+Accord du porteur (« oui commence par 1 et 2 ») : refaire en priorité la machine de tri et l'horodateur, puis finir la FACIT, l'imprinter et le dos de la DIXI, avec le dossier de photos de référence de son Drive. Chaque objet lui est montré avant et après (planche privée) ; rien ne va dans `main` sans son accord.
+
+- **Un objet « entièrement modelé »** : chaque pièce est une forme à part (prismes aux arêtes adoucies, pièces tournées, tubes, plaques), avec une matière de finition de l'atelier (`finition.py` : peinture martelée, fonte, aluminium, caoutchouc, bakélite, acier) au lieu de la photo plaquée sur un volume simple. La photo de l'exposition ne sert plus qu'à deux choses : **mesurer** (l'appareil photo est retrouvé, puis chaque point se lit par un rayon coupé avec un plan de hauteur connue) et fournir de **petits décalques redressés dans le plan de leur pièce** (un cadran, une platine graduée). La lumière de la photo n'est donc plus imprimée sur l'objet. Aucune inscription qui ne se lit pas sur la photo n'est ajoutée.
+- **Horodateur** (branche `claude/objets-3d` du dépôt privé) : boîtier, capot, cadran et aiguilles, fente et plateau modelés ; dos et flancs d'après un appareil comparable du dossier de référence. Sous cloche, comme avant.
+- **Machine de tri** : la photo, prise appareil penché (11° de roulis), a été redressée puis remesurée (plongée de 34°). La machine est **longue et basse** (32 × 62 cm, 22 cm de haut) et non haute de 42 cm comme le premier modèle le laissait croire : son bac est presque à plat (5°), porté par quatre colonnettes au-dessus d'un capot arrière. Socle élargi à 72 cm (`plinthSide`), hauteur corrigée (`height`), lumière de la salle recalculée. L'arrière (capot, colonnettes cachées, plaque) est reconstitué d'après des machines comparables ; le cartel le dit (`credit`).
+- **Ce que ces deux objets ont appris** :
+  - Le moteur ne calcule pas d'ombre à l'intérieur d'un objet : un creux (une niche, le dessous d'un bac, le fond d'un puits) reçoit une matière plus sombre, sinon il paraît à plat ; des trous se lisent noirs grâce à une feuille sombre noyée dans l'épaisseur de la tôle.
+  - Sous les lumières du musée, un relief marqué sur un métal clair brille comme du papier d'aluminium froissé : une fonte peinte se règle mate (relief faible, rugosité 0,8, très peu de métal), et l'usure se dessine dans la couleur (traînées pâles), pas dans le relief.
+  - `tone` (lumière propre à un objet) : 0,5 à 0,66 pour ces objets modelés. Il ne change pas l'empreinte de lumière de la salle ; `height` et `plinthSide` la changent (`npm run lumiere -- <musée> --salle <id>`, cinq minutes pour le hall) ; remplacer un modèle sous le même nom ne la change pas.
+  - `npm run modeles -- <musée>` réécrit `museum.json` et prépare aussi d'autres modèles : garder une copie de `museum.json` avant, la remettre après, et ne garder que les fichiers `models/web/` de l'objet repris.
+  - Poids : 0,3 Mo (horodateur) et 0,8 Mo (machine de tri, 23 500 triangles, une vingtaine de matières réunies par pièce), version légère comprise.
+- **Remis au porteur** : une planche privée, avant et après, des deux objets, sur ordinateur et sur téléphone.
+
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
 - ~~Chambre forte plus claire~~ : piste « Ivoire et laiton » choisie, appliquée et versée dans `main` le 30 novembre 2026 (voir « Chambre forte plus claire : deux pistes à comparer »).
