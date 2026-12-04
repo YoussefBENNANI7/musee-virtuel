@@ -12,6 +12,7 @@ import type { Quality } from './quality';
 import type { Style } from './styles';
 import { FRIEZE_INSET, buildRotunda, rotundaFrame, wallNiche } from './rotonde';
 import { labelTexture } from './textures';
+import { lecternSight, lecternTexture } from './pupitre';
 import { loc, tr, type LetteringConfig, type MuseumConfig, type RoomConfig } from './types';
 import { VITRINE, VITRINE_RADIUS, VITRINE_TITLE, buildVitrine, placeCoin } from './vitrines';
 
@@ -209,30 +210,47 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
 
     viewpoint(art, from, distance) {
       const target = new THREE.Vector3(art.center.x, EYE_HEIGHT, art.center.z);
-      let dir: THREE.Vector3;
-      if (art.normal) {
-        dir = art.normal.clone();
-      } else {
-        // Sculpture : on l'aborde du côté où se trouve déjà le visiteur.
-        const origin = layout.roomAt(from.x, from.z) === art.room ? from : new THREE.Vector3(art.room.position[0], 0, art.room.position[1]);
-        dir = new THREE.Vector3(origin.x - target.x, 0, origin.z - target.z);
-        if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
-        dir.normalize();
-      }
       const area = layout.standingArea(art.room);
       const pos = new THREE.Vector3();
       // Si l'endroit idéal est occupé par un banc ou un socle, on s'approche de l'œuvre
       // par petits pas, puis, à défaut, on recule.
       const nearest = art.depth + Math.min(1, art.closest);
       const tries = [0, -0.4, -0.8, -1.2, -1.6, -2, 0.4, 0.8, 1.2].map((delta) => Math.max(nearest, distance + delta));
-      for (const d of tries) {
-        pos.copy(target).addScaledVector(dir, d);
-        pos.x = THREE.MathUtils.clamp(pos.x, area.minX, area.maxX);
-        pos.z = THREE.MathUtils.clamp(pos.z, area.minZ, area.maxZ);
-        if (world.walkable(pos.x, pos.z)) break;
+      /**
+       * Cherche où se tenir dans cette direction ; faux s'il n'y a aucun endroit libre. `strict` : le point, une fois
+       * ramené dans la salle, doit aussi rester franchement de ce côté de l'œuvre.
+       */
+      const stand = (dir: THREE.Vector3, strict = false) => {
+        for (const d of tries) {
+          pos.copy(target).addScaledVector(dir, d);
+          pos.x = THREE.MathUtils.clamp(pos.x, area.minX, area.maxX);
+          pos.z = THREE.MathUtils.clamp(pos.z, area.minZ, area.maxZ);
+          if (!world.walkable(pos.x, pos.z)) continue;
+          if (!strict || (pos.x - target.x) * dir.x + (pos.z - target.z) * dir.z > nearest * 0.6) return true;
+        }
+        return false;
+      };
+      let dir: THREE.Vector3;
+      let facingLabel = false;
+      if (art.normal) {
+        dir = art.normal.clone();
+        stand(dir);
+      } else if (art.approach && stand(art.approach, true)) {
+        // Objet sur socle : on vient du côté de son cartel, qui se lit alors à côté de lui.
+        dir = art.approach.clone();
+        facingLabel = true;
+      } else {
+        // À défaut, on l'aborde du côté où se trouve déjà le visiteur.
+        const origin = layout.roomAt(from.x, from.z) === art.room ? from : new THREE.Vector3(art.room.position[0], 0, art.room.position[1]);
+        dir = new THREE.Vector3(origin.x - target.x, 0, origin.z - target.z);
+        if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
+        dir.normalize();
+        stand(dir);
       }
       const reach = Math.hypot(pos.x - target.x, pos.z - target.z);
-      return { pos, yaw: Math.atan2(dir.x, dir.z), pitch: Math.atan2(art.center.y - EYE_HEIGHT, reach) };
+      // Face au cartel, le regard vise entre l'objet et lui ; sinon, l'objet seul.
+      const pitch = facingLabel && art.sight ? lecternSight(art.sight, reach).pitch : Math.atan2(art.center.y - EYE_HEIGHT, reach);
+      return { pos, yaw: Math.atan2(dir.x, dir.z), pitch };
     },
 
     setLang(lang) {
@@ -240,7 +258,10 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
         const mat = art.label.material as THREE.MeshBasicMaterial;
         mat.map?.dispose();
         const dark = decors.get(art.room.id)!.labels === 'dark';
-        mat.map = labelTexture(tr(art.config.title, lang), loc(art.config.artist, lang), loc(art.config.year, lang), quality, dark);
+        // Sur un socle, le cartel est une tablette inclinée : le titre y vient en premier.
+        mat.map = art.label.userData.pupitre
+          ? lecternTexture(tr(art.config.title, lang), loc(art.config.year, lang), loc(art.config.artist, lang), { accent: style.palette.accent, dark, anisotropy: quality.anisotropy, size: quality.tier === 'low' ? 512 : 1024 })
+          : labelTexture(tr(art.config.title, lang), loc(art.config.artist, lang), loc(art.config.year, lang), quality, dark);
         mat.needsUpdate = true;
       }
       for (const { cfg, mesh, color, curve, fit } of letterings) {

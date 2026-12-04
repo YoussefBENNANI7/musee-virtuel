@@ -3,7 +3,60 @@ import { ALONE_LAYER } from './engine/artworks';
 import type { PlacedArtwork } from './engine/world';
 import { $ } from './ui';
 
-const BACKGROUND = new THREE.Color('#1c2b26');
+/** Fond de l'examen : un fond de studio, plus clair derrière l'objet, pour qu'un objet sombre s'en détache. */
+const BACKDROP = ['#40524a', '#243530', '#131c19'];
+/** Plateau sur lequel l'objet est posé, et son rayon, en part de la plus grande demi-diagonale de l'objet. */
+const PLATEAU = { centre: '#d8cebb', edge: '#b4a98f', spread: 1.12, least: 0.12 };
+/** Lumières du studio : un appoint du côté du regard, et un contre-jour qui dessine le contour de l'objet. */
+const STUDIO = { fill: 0.7, rim: 2.2 };
+
+/** Fond dégradé du studio, plaqué sur tout l'écran. */
+function backdrop(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const light = g.createRadialGradient(size / 2, size * 0.46, 0, size / 2, size * 0.46, size * 0.72);
+  light.addColorStop(0, BACKDROP[0]);
+  light.addColorStop(0.5, BACKDROP[1]);
+  light.addColorStop(1, BACKDROP[2]);
+  g.fillStyle = light;
+  g.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Dessus du plateau : un ivoire un peu plus sombre vers le bord, d'une clarté fixe (les lumières du studio ne le brûlent pas). */
+function plateauTexture(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const tone = g.createRadialGradient(size / 2, size / 2, size * 0.1, size / 2, size / 2, size / 2);
+  tone.addColorStop(0, PLATEAU.centre);
+  tone.addColorStop(1, PLATEAU.edge);
+  g.fillStyle = tone;
+  g.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Ombre douce d'un objet sur son plateau : une tache aux bords fondus, de 1 m de côté avant mise à l'échelle. */
+function softShadow(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const fade = g.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size / 2);
+  fade.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
+  fade.addColorStop(0.5, 'rgba(0, 0, 0, 0.24)');
+  fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
 const SPIN = 0.35; // rad/s, rotation automatique
 const LOOK = 0.008; // rad par pixel de glissement
 const FLIP = 5; // rad/s, quand on retourne une pièce : un demi-tour en un peu plus d'une demi-seconde
@@ -60,26 +113,52 @@ export interface Inspect {
   /** À appeler à chaque image tant que l'examen est ouvert ; vrai si l'image doit être redessinée. */
   update(dt: number): boolean;
   readonly isOpen: boolean;
-  readonly state: { yaw: number; pitch: number; distance: number; spinning: boolean };
+  /** `staged` : vrai quand l'objet est posé sur le plateau du studio (une pièce de monnaie ne l'est pas). */
+  readonly state: { yaw: number; pitch: number; distance: number; spinning: boolean; staged: boolean };
   /** Champ de vision (en degrés) que l'examen en cours impose à la caméra, pour un écran de ces proportions ; `null` s'il n'en impose pas. */
   lens(aspect: number): number | null;
 }
 
 /**
- * Examen d'une sculpture : elle apparaît seule sur un fond sombre, et le visiteur tourne
- * autour d'elle dans tous les sens, s'approche et recule. La caméra de la visite sert aussi
- * à l'examen ; la position du visiteur dans le musée est rendue à la fermeture.
+ * Examen d'une sculpture : elle apparaît seule, comme dans un studio (posée sur un plateau, éclairée à
+ * contre-jour, devant un fond dégradé), et le visiteur tourne autour d'elle dans tous les sens, s'approche
+ * et recule. Son cartel reste à l'écran, à côté d'elle. La caméra de la visite sert aussi à l'examen ; la
+ * position du visiteur dans le musée est rendue à la fermeture.
  */
 export function setupInspect(options: {
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
   labels(): { close: string; zoomIn: string; zoomOut: string; inspectHint: string; inspectSpin: string; flip: string; zoomHintFlip: string };
+  /** Texte du cartel de l'œuvre examinée. */
+  card(): { title: string; artist: string; meta: string };
   onOpen(): void;
   onClose(): void;
 }): Inspect {
   const { camera, scene } = options;
   const box = $('inspect');
   const stillMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // --- Studio : plateau, ombre et lumières, vus seulement pendant l'examen ---------------------
+  const studioBackdrop = backdrop();
+  const studio = new THREE.Group();
+  // Des disques sans épaisseur, tournés vers le haut : vus d'en dessous, ils s'effacent et laissent voir l'objet.
+  const plateau = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshBasicMaterial({ map: plateauTexture(), toneMapped: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.945, 0.962, 128), new THREE.MeshBasicMaterial({ color: '#b9944a', toneMapped: false }));
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false, toneMapped: false }));
+  ring.position.z = 0.0006;
+  shade.position.z = 0.0012;
+  studio.add(plateau, ring, shade);
+  studio.rotation.x = -Math.PI / 2;
+  studio.visible = false;
+  const fill = new THREE.DirectionalLight(0xffffff, STUDIO.fill);
+  const rim = new THREE.DirectionalLight(0xfff3df, STUDIO.rim);
+  scene.add(studio, fill, fill.target, rim, rim.target);
+  // Rien de tout cela n'appartient à la visite : le studio n'existe que sur le calque de l'examen.
+  for (const node of [plateau, ring, shade, fill, rim]) {
+    node.layers.set(ALONE_LAYER);
+    (node as THREE.Mesh).raycast = () => {};
+  }
+  fill.visible = rim.visible = false;
 
   let art: PlacedArtwork | null = null;
   let yaw = 0;
@@ -191,7 +270,7 @@ export function setupInspect(options: {
       return art !== null;
     },
     get state() {
-      return { yaw, pitch, distance, spinning };
+      return { yaw, pitch, distance, spinning, staged: studio.visible };
     },
     lens(aspect) {
       return coin ? coinLens(coin, aspect).fov : null;
@@ -243,8 +322,29 @@ export function setupInspect(options: {
       }
       setSpin(!stillMotion);
 
+      // Le cartel de l'œuvre, à l'écran.
+      const card = options.card();
+      $('inspect-title').textContent = card.title;
+      $('inspect-artist').textContent = card.artist;
+      $('inspect-meta').textContent = card.meta;
+      $('inspect-card').hidden = !card.title;
+
       background = scene.background;
-      scene.background = BACKGROUND;
+      scene.background = studioBackdrop;
+      // Un objet se pose sur le plateau du studio ; une pièce de monnaie, tenue face au regard, n'en a pas besoin.
+      const staged = !flatCoin && target.shape !== undefined && size !== null;
+      studio.visible = fill.visible = rim.visible = staged;
+      if (staged) {
+        const bounds = new THREE.Box3().setFromObject(target.shape!);
+        const radius = Math.max(PLATEAU.least, (Math.hypot(size!.x, size!.z) / 2) * PLATEAU.spread);
+        studio.position.set((bounds.min.x + bounds.max.x) / 2, bounds.min.y - 0.001, (bounds.min.z + bounds.max.z) / 2);
+        plateau.scale.set(radius, radius, 1);
+        ring.scale.set(radius, radius, 1);
+        shade.scale.set(Math.min(radius * 1.9, size!.x * 1.45 + 0.05), Math.min(radius * 1.9, size!.z * 1.45 + 0.05), 1);
+        ring.material.color.set(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#b9944a');
+        fill.target.position.copy(target.center);
+        rim.target.position.copy(target.center);
+      }
       // Seule cette sculpture passe sur le calque que regarde la caméra : ni la salle, ni les autres œuvres.
       target.shape?.traverse((node) => node.layers.enable(ALONE_LAYER));
       camera.layers.set(ALONE_LAYER);
@@ -262,6 +362,7 @@ export function setupInspect(options: {
       document.body.classList.remove('inspecting');
       camera.layers.set(0);
       scene.background = background;
+      studio.visible = fill.visible = rim.visible = false;
       if (coin) {
         coin = 0;
         camera.fov = fovBefore;
@@ -292,6 +393,12 @@ export function setupInspect(options: {
       const flat = Math.cos(pitch) * distance;
       camera.position.set(c.x + Math.sin(yaw) * flat, c.y + Math.sin(pitch) * distance, c.z + Math.cos(yaw) * flat);
       camera.lookAt(c);
+      if (rim.visible) {
+        // Les lumières du studio suivent le regard : l'appoint vient d'un peu à gauche et d'en haut, le contre-jour
+        // de derrière l'objet, haut placé. D'où qu'on regarde, l'objet garde son contour.
+        fill.position.set(c.x + Math.sin(yaw - 0.7) * distance, c.y + distance * 0.7, c.z + Math.cos(yaw - 0.7) * distance);
+        rim.position.set(c.x - Math.sin(yaw + 0.35) * distance, c.y + distance * 0.9, c.z - Math.cos(yaw + 0.35) * distance);
+      }
       const changed = dirty;
       dirty = false;
       return changed;

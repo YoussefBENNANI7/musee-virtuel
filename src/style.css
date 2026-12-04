@@ -1172,6 +1172,54 @@ html:has(body.simple) {
   pointer-events: none;
 }
 
+/* Cartel de l'œuvre examinée : à côté d'elle, comme sur son socle. Le titre d'abord, puis la date et la collection. */
+.inspect-card {
+  position: absolute;
+  left: max(28px, env(safe-area-inset-left));
+  bottom: max(56px, calc(env(safe-area-inset-bottom) + 44px));
+  width: min(360px, calc(100% - 56px));
+  padding: 14px 18px 14px 18px;
+  border-left: 3px solid var(--accent);
+  /* Un fond sombre : le cartel se lit même quand le plateau clair passe derrière lui. */
+  background: rgba(15, 22, 19, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  pointer-events: none;
+}
+.inspect-card h3 {
+  margin: 0 0 8px;
+  font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.inspect-meta {
+  margin: 0 0 8px;
+  font: 0.92rem/1.4 system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.82);
+}
+.inspect-artist {
+  margin: 0;
+  font: 600 0.66rem/1.5 system-ui, sans-serif;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+.inspect-card p:empty {
+  display: none;
+}
+/* Sur un téléphone, il laisse la place à la phrase d'aide, qui passe sur deux lignes. */
+@media (max-width: 640px) {
+  .inspect-card {
+    left: max(18px, env(safe-area-inset-left));
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 60px));
+    width: calc(100% - 36px);
+    padding: 10px 14px;
+  }
+}
+
 /* Examen d'une sculpture : elle est seule à l'écran, le reste de l'interface s'efface. */
 .inspect {
   position: fixed;
@@ -1179,8 +1227,13 @@ html:has(body.simple) {
   z-index: 30;
   touch-action: none;
   cursor: grab;
-  /* Un léger assombrissement des bords concentre le regard sur la sculpture. */
-  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.45) 100%);
+  /* Le glissement fait tourner l'objet : il ne sélectionne pas les textes. */
+  -webkit-user-select: none;
+  user-select: none;
+  /* Un léger assombrissement des bords concentre le regard sur la sculpture ; en bas, il porte la phrase d'aide. */
+  background:
+    linear-gradient(to top, rgba(8, 12, 10, 0.72) 0, rgba(8, 12, 10, 0) 120px),
+    radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.45) 100%);
 }
 .inspect:active {
   cursor: grabbing;

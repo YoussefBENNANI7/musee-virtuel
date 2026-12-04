@@ -8,6 +8,7 @@ import { DEFAULT_BAKE, bakeTargets, exportBakeScene, layoutLightmap, loadLumiere
 import { buildMap } from './engine/map';
 import { buildFloorReflection } from './engine/reflection';
 import { fitFov, flightSeconds, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from './engine/ouverture';
+import { lecternReach } from './engine/pupitre';
 import { spoken } from './engine/narration';
 import { loc, tr, type ArtworkConfig, type RoomConfig, type TourConfig } from './engine/types';
 import { buildWorld, type PlacedArtwork } from './engine/world';
@@ -17,6 +18,9 @@ import { setupInspect } from './inspect';
 import { $, metaLine, renderCredit, renderSourcePhoto, type App, type View } from './ui';
 import { setupVR } from './vr';
 import { setupZoom } from './zoom';
+
+/** Part de la hauteur libre de l'écran que l'objet et son cartel occupent ensemble, au plus. */
+const LECTERN_FIT = 0.8;
 
 /** Décalage de l'image, en fraction de l'écran (voir `openingShift`). */
 type Shift = { x: number; y: number };
@@ -293,6 +297,7 @@ export function startVisit(app: App): View {
     camera,
     scene,
     labels: () => ui() as never,
+    card: () => (current ? { title: tr(current.config.title, app.lang), artist: loc(current.config.artist, app.lang), meta: metaLine(app, current.config) } : { title: '', artist: '', meta: '' }),
     onOpen() {
       // Le commentaire continue : on l'écoute en tournant autour de la sculpture.
       showMarker(null);
@@ -357,9 +362,11 @@ export function startVisit(app: App): View {
     // Recul nécessaire pour que l'œuvre entière tienne dans la zone libre.
     const { fw, fh } = freeArea();
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    const distance =
+    let distance =
       art.depth +
       Math.max(art.closest, 1.5 * Math.max(art.config.height / (2 * tan * fh), art.span / (2 * tan * camera.aspect * fw)));
+    // Un objet sur socle se regarde avec son cartel : on recule, s'il le faut, jusqu'à les voir ensemble.
+    if (art.sight) distance = Math.max(distance, lecternReach(art.sight, tan * fh * LECTERN_FIT, art.depth + Math.min(1, art.closest)));
     const view = world.viewpoint(art, camera.position, distance);
     if (instant) {
       controls.teleport(view.pos.x, view.pos.z, view.yaw);
@@ -946,8 +953,11 @@ export function startVisit(app: App): View {
     };
     /** Place le visiteur face à une œuvre, à la distance voulue. */
     const standBefore = (id: string, distance = 3) => {
-      const view = world.viewpoint(byId.get(id)!, camera.position, distance);
+      const art = byId.get(id)!;
+      const view = world.viewpoint(art, camera.position, distance);
       controls.teleport(view.pos.x, view.pos.z, view.yaw);
+      // Un objet sur socle se regarde de son côté du cartel, parfois de près : le regard plonge vers lui.
+      if (!art.normal) controls.pitch = view.pitch;
     };
     /** Position à l'écran, en pixels, d'un point cliquable de l'œuvre. */
     const screenOf = (id: string) => {

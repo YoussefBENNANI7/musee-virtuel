@@ -3,6 +3,7 @@ import { buildMat, buildMoulding, frameModel, frameScale, MAT_THICKNESS, shadowS
 import { clearHeight, objectLight, type Decor } from './decors';
 import { groundShadow } from './furniture';
 import { ART_CENTER_Y, type WallFrame } from './layout';
+import { LECTERN, lecternPlace, lecternWedge, type LecternSight } from './pupitre';
 import type { RoomLight } from './lighting';
 import type { Quality } from './quality';
 import { loadSculpture, sculptureMaterial, sculptureShape } from './sculptures';
@@ -33,6 +34,10 @@ export interface PlacedArtwork {
   obstacle?: { x: number; z: number; r: number };
   /** Pour une sculpture : sa forme, une fois chargée. */
   shape?: THREE.Object3D;
+  /** Pour un objet sur socle : la direction (horizontale) du côté de son cartel, d'où on vient le regarder. */
+  approach?: THREE.Vector3;
+  /** Pour un objet sur socle : ce qu'il faut cadrer pour voir ensemble l'objet et son cartel en pupitre. */
+  sight?: LecternSight;
 }
 
 export interface ArtworkContext {
@@ -58,6 +63,33 @@ export function litColor(color: string, decor: Decor): THREE.Color {
 
 const LABEL_W = 0.3;
 const LABEL_H = 0.15;
+/**
+ * Socle d'un objet : à partir de `detailed` mètres de haut, il reçoit un pied en retrait de `inset`, haut de `toe`,
+ * et un filet de `fillet` de haut, `filletDrop` sous son arête.
+ */
+const PLINTH = { detailed: 0.45, toe: 0.07, inset: 0.022, fillet: 0.009, filletDrop: 0.05 };
+
+let contactMaterial: THREE.MeshBasicMaterial | null = null;
+/** Ombre de contact d'un objet posé : une tache sombre aux bords fondus, à plat, de 1 m de côté avant mise à l'échelle. */
+function contactShadow(): THREE.Mesh {
+  if (!contactMaterial) {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const g = canvas.getContext('2d')!;
+    const fade = g.createRadialGradient(size / 2, size / 2, size * 0.18, size / 2, size / 2, size / 2);
+    fade.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+    fade.addColorStop(0.55, 'rgba(0, 0, 0, 0.2)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = fade;
+    g.fillRect(0, 0, size, size);
+    contactMaterial = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false, toneMapped: false });
+  }
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), contactMaterial);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.raycast = () => {};
+  return mesh;
+}
 const noRaycast = () => {};
 let catcherMaterial: THREE.ShadowMaterial | null = null;
 /**
@@ -344,15 +376,41 @@ export function placeSculpture(cfg: SculptureConfig, room: RoomConfig, parent: T
   // Une sculpture reste mise en valeur par son éclairage, même dans une salle tamisée ; sous un faisceau
   // d'accent, elle est en pleine lumière.
   const light = Math.min(1, 0.4 + 0.6 * objectLight(decor) + 0.35 * (decor.light.accents ?? 0));
-  // Le socle et l'ombre sont taillés à la mesure de la sculpture, une fois sa forme connue.
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(1, cfg.plinth, 1), new THREE.MeshStandardMaterial({ color: litColor(decor.colors.plinth, decor), roughness: 0.8 }));
-  plinth.position.y = cfg.plinth / 2;
-  const card = label(decor);
-  // Le cartel regarde le côté d'où vient le visiteur : l'est, sauf indication contraire.
+  // Le socle et l'ombre sont taillés à la mesure de la sculpture, une fois sa forme connue. Un socle assez haut se
+  // détache du sol par un pied en retrait, dans l'ombre, et porte un filet de la couleur des finitions sous son arête.
+  const toe = cfg.plinth >= PLINTH.detailed ? PLINTH.toe : 0;
+  const plinthMaterial = new THREE.MeshStandardMaterial({ color: litColor(decor.colors.plinth, decor), roughness: 0.8 });
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(1, cfg.plinth - toe, 1), plinthMaterial);
+  plinth.position.y = toe + (cfg.plinth - toe) / 2;
+  // Le cartel : une tablette inclinée, du côté d'où vient le visiteur (l'est, sauf indication contraire).
   const [cardX, cardZ] = CARD_SIDES[cfg.cardSide ?? 'east'] ?? CARD_SIDES.east;
-  card.rotation.y = Math.atan2(cardX, cardZ);
+  const cardYaw = Math.atan2(cardX, cardZ);
+  const card = label(decor);
+  card.userData.pupitre = true;
+  const trim = new THREE.MeshStandardMaterial({ color: litColor(decor.colors.trim, decor), roughness: 0.45, metalness: 0.35 });
+  const tablet = new THREE.Mesh(new THREE.BoxGeometry(1, 1, LECTERN.thickness), trim);
+  const wedge = new THREE.Mesh(new THREE.BufferGeometry(), plinthMaterial);
   const shadow = groundShadow(1, 1);
-  art.add(plinth, card, shadow);
+  art.add(plinth, card, shadow, tablet, wedge);
+  let foot: THREE.Mesh | null = null;
+  let fillet: THREE.Mesh | null = null;
+  if (toe) {
+    foot = new THREE.Mesh(new THREE.BoxGeometry(1, toe, 1), new THREE.MeshStandardMaterial({ color: litColor(decor.colors.plinth, decor).multiplyScalar(0.45), roughness: 0.9 }));
+    foot.position.y = toe / 2;
+    fillet = new THREE.Mesh(new THREE.BoxGeometry(1, PLINTH.fillet, 1), trim);
+    fillet.position.y = cfg.plinth - PLINTH.filletDrop;
+    art.add(foot, fillet);
+  }
+  // Ombre de contact : sous l'objet, le dessus du socle s'assombrit doucement, et l'objet s'y pose.
+  const contact = contactShadow();
+  contact.position.y = cfg.plinth + 0.0015;
+  contact.visible = false;
+  art.add(contact);
+  for (const part of [tablet, wedge, foot, fillet]) {
+    if (!part) continue;
+    part.castShadow = ctx.quality.shadows;
+    part.receiveShadow = ctx.quality.shadows;
+  }
   // Éclairage d'accent, si le décor le demande : l'objet est le point le plus clair de la salle.
   const accent = (decor.light.accents ?? 0) > 0 ? accentLight(decor.light.accents!, cfg.plinth, clearHeight(room, decor), accentBeam(decor)) : null;
   if (accent) art.add(accent.group);
@@ -380,10 +438,13 @@ export function placeSculpture(cfg: SculptureConfig, room: RoomConfig, parent: T
     label: card,
     ready: false,
     obstacle: { x, z, r: 0.8 },
+    approach: new THREE.Vector3(cardX, 0, cardZ),
   };
   /** Met la forme à l'échelle de la hauteur demandée, la centre sur le socle, et ajuste celui-ci. */
   const fit = (shape: THREE.Object3D | null) => {
     let footprint = 0.8;
+    /** Emprise de l'objet sur le socle, en mètres, selon x et z. */
+    const extent = { x: 0.8, z: 0.8 };
     if (shape) {
       // Tournée avant d'être mesurée : le socle suit l'emprise de la sculpture telle qu'elle est posée.
       if (cfg.turn) shape.rotation.y = THREE.MathUtils.degToRad(cfg.turn);
@@ -398,13 +459,22 @@ export function placeSculpture(cfg: SculptureConfig, room: RoomConfig, parent: T
       shape.scale.multiplyScalar(scale);
       shape.position.set(-((box.min.x + box.max.x) / 2) * scale, cfg.plinth - box.min.y * scale, -((box.min.z + box.max.z) / 2) * scale);
       footprint = Math.max(size.x, size.z) * scale;
+      extent.x = size.x * scale;
+      extent.z = size.z * scale;
       art.add(shape);
     }
     // Une statue déborde volontiers de son socle ; un objet posé à plat reçoit un socle à sa mesure (`plinthSide`).
     // Sous cloche, l'objet tient tout entier sur son socle.
     const side = cfg.plinthSide ?? (cfg.hood ? THREE.MathUtils.clamp(footprint + 0.14, 0.5, 1.5) : THREE.MathUtils.clamp(footprint * 0.8, 0.5, 1.3));
     plinth.scale.set(side, 1, side);
+    foot?.scale.set(side - PLINTH.inset * 2, 1, side - PLINTH.inset * 2);
+    fillet?.scale.set(side + 0.003, 1, side + 0.003);
     shadow.scale.set(side, side, 1);
+    if (shape) {
+      // L'ombre de contact suit l'emprise de l'objet, sans déborder du socle.
+      contact.scale.set(Math.min(side, extent.x * 1.25 + 0.04), Math.min(side, extent.z * 1.25 + 0.04), 1);
+      contact.visible = true;
+    }
     accent?.fit(side);
     if (cfg.hood) {
       if (hood) art.remove(hood);
@@ -413,7 +483,25 @@ export function placeSculpture(cfg: SculptureConfig, room: RoomConfig, parent: T
       hood.position.y = cfg.plinth + tall / 2;
       art.add(hood);
     }
-    card.position.set(cardX * (side / 2 + 0.002), Math.min(cfg.plinth - 0.12, 0.8), cardZ * (side / 2 + 0.002));
+    // La tablette du cartel : contre la face du socle, écartée de ce dont l'objet en déborde de ce côté.
+    const overhang = (cardX ? extent.x : extent.z) / 2 - side / 2;
+    const place = lecternPlace(cfg.plinth, side, shape ? overhang : 0);
+    const tilt = -(Math.PI / 2 - place.slope);
+    // Un point de la tablette, à `out` mètres de la face du socle et à la hauteur `y`, décalé de `lift` le long de sa normale.
+    const onLectern = (mesh: THREE.Mesh, out: number, y: number, lift: number) => {
+      const reach = side / 2 + out + lift * Math.sin(place.slope);
+      mesh.position.set(cardX * reach, y + lift * Math.cos(place.slope), cardZ * reach);
+      mesh.rotation.set(tilt, cardYaw, 0, 'YXZ');
+    };
+    onLectern(tablet, place.out, place.y, -LECTERN.thickness / 2);
+    tablet.scale.set(place.width, place.length, 1);
+    onLectern(card, place.out, place.y, 0.0012);
+    card.scale.set((place.width - LECTERN.border * 2) / LABEL_W, (place.length - LECTERN.border * 2) / LABEL_H, 1);
+    wedge.geometry.dispose();
+    wedge.geometry = lecternWedge(place);
+    wedge.position.set((cardX * side) / 2, 0, (cardZ * side) / 2);
+    wedge.rotation.y = cardYaw;
+    placed.sight = { top: cfg.plinth + cfg.height, bottom: place.edgeY, out: side / 2 + place.edgeOut };
     placed.span = footprint;
     placed.depth = footprint / 2;
     // Un petit objet se regarde de plus près qu'une statue, comme un petit tableau.

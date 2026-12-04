@@ -350,6 +350,11 @@ test('une sculpture s’examine seule, sous tous les angles, puis la visite repr
         .map((a: any) => a.config.id as string),
     );
   expect(await shown()).toEqual(['noeud-sans-fin']);
+  // Elle est posée sur le plateau du studio, et son cartel reste à l'écran : le titre d'abord.
+  expect(start.staged).toBe(true);
+  await expect(page.locator('#inspect-card')).toBeVisible();
+  await expect(page.locator('#inspect-title')).toHaveText('Nœud sans fin');
+  await expect(page.locator('#inspect-meta')).toContainText('cm');
 
   // Glisser fait tourner autour de la sculpture ; la molette approche.
   await page.mouse.move(500, 400);
@@ -370,6 +375,8 @@ test('une sculpture s’examine seule, sous tous les angles, puis la visite repr
   await expect(viewer).toBeHidden();
   await expect(panel(page)).toBeVisible();
   expect(await shown()).toEqual([]);
+  // Le studio se range avec l'examen.
+  expect((await state()).staged).toBe(false);
   const after = await position(page);
   expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(0.01);
   expect(errors).toEqual([]);
@@ -419,17 +426,62 @@ test('un objet reconstitué en 3D montre la photographie de l’objet réel, et 
   expect(sides.big).toBeGreaterThanOrEqual(0.5);
   expect(sides.big).toBeLessThanOrEqual(1.3);
 
-  // Le cartel est sur la face sud du socle, et regarde vers le sud (z croissant).
-  const card = await page.evaluate(() => {
-    const art = (window as any).__museum.world.artworks.find((a: any) => a.config.id === 'noeud-sans-fin');
-    const at = art.label.getWorldPosition(art.center.clone());
-    const facing = art.label.getWorldDirection(art.center.clone());
-    return { dx: at.x - art.center.x, dz: at.z - art.center.z, nx: facing.x, nz: facing.z };
-  });
+  // Le cartel est une tablette inclinée. Devant ce socle bas, elle est posée au sol, au sud : elle regarde vers le
+  // sud (z croissant) et vers le haut.
+  const tablet = (id: string) =>
+    page.evaluate((id) => {
+      const art = (window as any).__museum.world.artworks.find((a: any) => a.config.id === id);
+      const at = art.label.getWorldPosition(art.center.clone());
+      const facing = art.label.getWorldDirection(art.center.clone());
+      return { dx: at.x - art.center.x, dz: at.z - art.center.z, y: at.y as number, top: art.config.plinth as number, nx: facing.x, ny: facing.y, nz: facing.z, width: art.label.material.map.image.width as number };
+    }, id);
+  const card = await tablet('noeud-sans-fin');
   expect(card.dz).toBeGreaterThan(0.2);
   expect(Math.abs(card.dx)).toBeLessThan(0.01);
-  expect(card.nz).toBeCloseTo(1, 3);
   expect(card.nx).toBeCloseTo(0, 3);
+  expect(card.nz).toBeGreaterThan(0.4);
+  expect(card.ny).toBeGreaterThan(0.5);
+  expect(card.y).toBeGreaterThan(0.15);
+  expect(card.y).toBeLessThan(0.6);
+  // Son texte est dessiné en grand.
+  expect(card.width).toBe(1024);
+  // Sur un socle haut, elle tient juste sous l'arête, du côté est (par défaut), plus redressée.
+  const edge = await tablet('ruban');
+  expect(edge.dx).toBeGreaterThan(0.2);
+  expect(Math.abs(edge.dz)).toBeLessThan(0.01);
+  expect(edge.nx).toBeGreaterThan(0.6);
+  expect(edge.ny).toBeGreaterThan(0.6);
+  expect(edge.y).toBeLessThan(edge.top);
+  expect(edge.y).toBeGreaterThan(edge.top - 0.2);
+
+  // Au clic, le visiteur est amené du côté du cartel, et le voit tout entier à côté de l'objet, hors de la fiche.
+  await clickArtwork(page, 'ruban', 3);
+  await expect(page.locator('#p-title')).toHaveText('Ruban');
+  await settle(page);
+  const seen = await page.evaluate(() => {
+    const { world, camera } = (window as any).__museum;
+    const art = world.artworks.find((a: any) => a.config.id === 'ruban');
+    const panel = document.getElementById('panel')!.getBoundingClientRect();
+    const canvas = document.querySelector('canvas')!;
+    camera.updateMatrixWorld();
+    const position = art.label.geometry.attributes.position;
+    const corners = [0, 1, 2, 3].map((k) => {
+      const v = art.center.clone().fromBufferAttribute(position, k).applyMatrix4(art.label.matrixWorld).project(camera);
+      return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
+    });
+    return { east: camera.position.x - art.center.x, aside: Math.abs(camera.position.z - art.center.z), corners, panelLeft: panel.left, height: canvas.clientHeight };
+  });
+  expect(seen.east).toBeGreaterThan(0.5);
+  expect(seen.aside).toBeLessThan(0.05);
+  for (const corner of seen.corners) {
+    expect(corner.x).toBeGreaterThan(0);
+    expect(corner.x).toBeLessThan(seen.panelLeft);
+    expect(corner.y).toBeGreaterThan(0);
+    expect(corner.y).toBeLessThan(seen.height);
+  }
+  // Assez large à l'écran pour que son titre se lise.
+  expect(Math.max(...seen.corners.map((c) => c.x)) - Math.min(...seen.corners.map((c) => c.x))).toBeGreaterThan(150);
+  await page.keyboard.press('Escape');
 
   await clickArtwork(page, 'noeud-sans-fin', 3);
   const figure = page.locator('#p-photo');
