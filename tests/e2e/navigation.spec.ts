@@ -382,6 +382,95 @@ test('une sculpture s’examine seule, sous tous les angles, puis la visite repr
   expect(errors).toEqual([]);
 });
 
+test('en examen, le plateau s’estompe quand le regard passe sous l’objet, et un bouton ramène à la vue de départ', async ({ page }) => {
+  const errors = await openMuseum(page);
+  await clickArtwork(page, 'noeud-sans-fin', 3);
+  await page.locator('#p-zoom').click();
+  await expect(page.locator('#inspect')).toBeVisible();
+  const home = page.locator('#inspect-home');
+  await expect(home).toHaveAttribute('aria-label', 'Revenir à la vue de départ');
+  const frame = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
+  const state = async () => {
+    await frame();
+    return page.evaluate(() => ({ ...(window as any).__museum.inspect.state }));
+  };
+  /** Attend que la vue ne bouge plus, et la renvoie. */
+  const still = async () => {
+    let last = await state();
+    await expect
+      .poll(
+        async () => {
+          const now = await state();
+          const moved = Math.abs(now.yaw - last.yaw) + Math.abs(now.pitch - last.pitch) + Math.abs(now.distance - last.distance);
+          last = now;
+          return moved;
+        },
+        { timeout: 5000 },
+      )
+      .toBe(0);
+    return last;
+  };
+  // L'objet a commencé à tourner tout seul : le bouton arrête la rotation et ramène à la vue de départ.
+  await home.click();
+  const start = await still();
+  expect(start.spinning).toBe(false);
+  expect(start.staged).toBe(true);
+  expect(start.plateau).toBe(1);
+
+  // Glisser vers le haut fait descendre le regard. Le plateau ne disparaît pas d'un coup : il s'estompe.
+  await page.mouse.move(700, 600);
+  await page.mouse.down();
+  const seen: number[] = [];
+  for (let y = 597; y >= 300 && seen.at(-1) !== 0; y -= 3) {
+    await page.mouse.move(700, y);
+    seen.push((await state()).plateau);
+  }
+  await page.mouse.up();
+  expect(seen.at(-1)).toBe(0);
+  expect(seen.some((value) => value > 0.2 && value < 0.8)).toBe(true);
+  for (let i = 1; i < seen.length; i++) {
+    expect(seen[i]).toBeLessThanOrEqual(seen[i - 1]);
+    expect(seen[i - 1] - seen[i]).toBeLessThan(0.5);
+  }
+  // Effacé, il n'en reste pas moins le support de l'objet : on est toujours dans le studio.
+  const below = await state();
+  expect(below.staged).toBe(true);
+  expect(below.pitch).toBeLessThan(start.pitch - 0.3);
+
+  // On tourne encore, on s'approche, puis le bouton ramène à la vue de départ, en douceur.
+  await page.mouse.move(700, 400);
+  await page.mouse.down();
+  await page.mouse.move(520, 400, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.wheel(0, -400);
+  await home.click();
+  const back = async () => {
+    const now = await state();
+    const turn = Math.atan2(Math.sin(now.yaw - start.yaw), Math.cos(now.yaw - start.yaw));
+    return Math.abs(turn) + Math.abs(now.pitch - start.pitch) + Math.abs(now.distance - start.distance);
+  };
+  await expect.poll(back, { timeout: 5000 }).toBeLessThan(0.01);
+  expect((await state()).plateau).toBe(1);
+  expect((await state()).spinning).toBe(false);
+
+  // Le clavier aussi : la touche « Début » (ou le zéro) fait de même.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowUp');
+  expect(await back()).toBeGreaterThan(0.1);
+  await page.keyboard.press('Home');
+  await expect.poll(back, { timeout: 5000 }).toBeLessThan(0.01);
+  // Reprendre l'objet en main interrompt le retour : c'est le visiteur qui décide.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('0');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const kept = await state();
+  await frame();
+  expect((await state()).yaw).toBeCloseTo(kept.yaw, 6);
+  expect(Math.abs(Math.atan2(Math.sin(kept.yaw - start.yaw), Math.cos(kept.yaw - start.yaw)))).toBeGreaterThan(0.05);
+  expect(errors).toEqual([]);
+});
+
 test('un objet reconstitué en 3D montre la photographie de l’objet réel, et son cartel regarde le côté voulu', async ({ page }) => {
   const museum = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/museum.json', import.meta.url)), 'utf8'));
   const knot = museum.rooms.flatMap((r: any) => r.artworks).find((a: any) => a.id === 'noeud-sans-fin');

@@ -9,6 +9,11 @@ const BACKDROP = ['#40524a', '#243530', '#131c19'];
 const PLATEAU = { centre: '#d8cebb', edge: '#b4a98f', spread: 1.12, least: 0.12 };
 /** Lumières du studio : un appoint du côté du regard, et un contre-jour qui dessine le contour de l'objet. */
 const STUDIO = { fill: 0.7, rim: 2.2 };
+/**
+ * Le plateau s'estompe quand le regard descend vers son plan : il est plein tant qu'on le voit de plus de `full`
+ * radians au-dessus de ce plan (12°), et il a disparu à `gone` radians (2°). Vu d'en dessous, il n'existe plus.
+ */
+const FADE = { full: 0.21, gone: 0.035 };
 
 /** Fond dégradé du studio, plaqué sur tout l'écran. */
 function backdrop(): THREE.Texture {
@@ -60,6 +65,7 @@ function softShadow(): THREE.Texture {
 const SPIN = 0.35; // rad/s, rotation automatique
 const LOOK = 0.008; // rad par pixel de glissement
 const FLIP = 5; // rad/s, quand on retourne une pièce : un demi-tour en un peu plus d'une demi-seconde
+const RETURN = 7; // par seconde : le retour à la vue de départ se fait en une demi-seconde environ
 
 /**
  * Distances de l'examen d'un objet, comptées depuis son centre : celle de départ, la plus proche, la plus lointaine.
@@ -107,14 +113,27 @@ export function inspectPitch(height: number, span: number): number {
   return Math.min(0.8, Math.max(0.12, 0.12 + (1 - ratio) * 0.75));
 }
 
+/**
+ * Présence du plateau, de 0 (effacé) à 1 (plein), selon l'angle sous lequel le regard le voit, en radians :
+ * positif quand la caméra est au-dessus de son plan. Vu de haut, il est plein ; quand le regard descend vers son
+ * plan, il s'estompe en douceur au lieu de disparaître d'un coup ; au ras de ce plan et en dessous, il n'est plus là.
+ */
+export function plateauPresence(elevation: number): number {
+  const t = THREE.MathUtils.clamp((elevation - FADE.gone) / (FADE.full - FADE.gone), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 export interface Inspect {
   open(art: PlacedArtwork): void;
   close(): void;
   /** À appeler à chaque image tant que l'examen est ouvert ; vrai si l'image doit être redessinée. */
   update(dt: number): boolean;
   readonly isOpen: boolean;
-  /** `staged` : vrai quand l'objet est posé sur le plateau du studio (une pièce de monnaie ne l'est pas). */
-  readonly state: { yaw: number; pitch: number; distance: number; spinning: boolean; staged: boolean };
+  /**
+   * `staged` : vrai quand l'objet est posé sur le plateau du studio (une pièce de monnaie ne l'est pas) ;
+   * `plateau` : présence de ce plateau à l'image, de 0 (effacé, quand on regarde l'objet d'en dessous) à 1 (plein).
+   */
+  readonly state: { yaw: number; pitch: number; distance: number; spinning: boolean; staged: boolean; plateau: number };
   /** Champ de vision (en degrés) que l'examen en cours impose à la caméra, pour un écran de ces proportions ; `null` s'il n'en impose pas. */
   lens(aspect: number): number | null;
 }
@@ -128,7 +147,7 @@ export interface Inspect {
 export function setupInspect(options: {
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
-  labels(): { close: string; zoomIn: string; zoomOut: string; inspectHint: string; inspectSpin: string; flip: string; zoomHintFlip: string };
+  labels(): { close: string; zoomIn: string; zoomOut: string; inspectHint: string; inspectSpin: string; inspectHome: string; flip: string; zoomHintFlip: string };
   /** Texte du cartel de l'œuvre examinée. */
   card(): { title: string; artist: string; meta: string };
   onOpen(): void;
@@ -141,12 +160,17 @@ export function setupInspect(options: {
   // --- Studio : plateau, ombre et lumières, vus seulement pendant l'examen ---------------------
   const studioBackdrop = backdrop();
   const studio = new THREE.Group();
-  // Des disques sans épaisseur, tournés vers le haut : vus d'en dessous, ils s'effacent et laissent voir l'objet.
+  // Des disques sans épaisseur, tournés vers le haut : vus d'en dessous, ils laissent voir l'objet. Ils s'estompent
+  // à mesure que le regard descend vers eux (voir `plateauPresence`), pour ne pas disparaître d'un coup.
   const plateau = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshBasicMaterial({ map: plateauTexture(), toneMapped: false }));
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.945, 0.962, 128), new THREE.MeshBasicMaterial({ color: '#b9944a', toneMapped: false }));
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false, toneMapped: false }));
   ring.position.z = 0.0006;
   shade.position.z = 0.0012;
+  // Quand ils s'estompent, ils se dessinent dans cet ordre, avant ce que l'objet a lui-même de transparent.
+  plateau.renderOrder = -3;
+  ring.renderOrder = -2;
+  shade.renderOrder = -1;
   studio.add(plateau, ring, shade);
   studio.rotation.x = -Math.PI / 2;
   studio.visible = false;
@@ -179,6 +203,13 @@ export function setupInspect(options: {
   /** Vrai quand l'objet examiné a deux faces à montrer (une pièce de monnaie dont le revers est photographié). */
   let twoFaced = false;
   let dirty = false;
+  /** Vrai quand l'objet examiné est posé sur le plateau du studio. */
+  let staged = false;
+  /** Présence du plateau à l'image, de 0 à 1 (voir `plateauPresence`). */
+  let presence = 1;
+  /** Vue de départ de l'examen en cours, et vrai pendant qu'on y revient. */
+  const start = { yaw: 0, pitch: 0, distance: 2 };
+  let returning = false;
   let opener: HTMLElement | null = null;
   const home = new THREE.Vector3();
   let background: THREE.Scene['background'] = null;
@@ -188,6 +219,7 @@ export function setupInspect(options: {
     dirty = true;
   };
   const turn = (dx: number, dy: number) => {
+    returning = false;
     yaw -= dx;
     // On peut la voir du dessus comme d'en dessous, sans passer de l'autre côté.
     pitch = THREE.MathUtils.clamp(pitch + dy, -1.2, 1.45);
@@ -195,7 +227,35 @@ export function setupInspect(options: {
   };
   const setSpin = (on: boolean) => {
     spinning = on;
+    if (on) returning = false;
     $('inspect-spin').setAttribute('aria-pressed', String(on));
+  };
+  /** Dose la présence du plateau, de son liseré et de l'ombre de l'objet. */
+  const fadeStudio = (value: number) => {
+    presence = value;
+    for (const mesh of [plateau, ring, shade]) mesh.material.opacity = value;
+    // Plein, le plateau reste une surface opaque, dessinée comme telle ; il ne devient transparent que le temps de s'estomper.
+    for (const mesh of [plateau, ring]) {
+      if (mesh.material.transparent !== value < 1) {
+        mesh.material.transparent = value < 1;
+        mesh.material.needsUpdate = true;
+      }
+    }
+    studio.visible = staged && value > 0;
+  };
+  /** Revient à la vue de départ : en douceur, par le plus court chemin autour de l'objet. */
+  const goHome = () => {
+    if (!art) return;
+    setSpin(false);
+    flipLeft = 0;
+    wanted = start.distance;
+    if (stillMotion) {
+      yaw = start.yaw;
+      pitch = start.pitch;
+      distance = wanted;
+    }
+    returning = !stillMotion;
+    dirty = true;
   };
 
   // Un doigt ou la souris fait tourner ; deux doigts ou la molette approchent.
@@ -239,6 +299,7 @@ export function setupInspect(options: {
   const flip = () => {
     if (!twoFaced) return;
     setSpin(false);
+    returning = false;
     const goal = flipLeft > 0 ? pitch + flipSlope * flipLeft : pitch; // l'angle où menait le demi-tour en cours
     flipLeft += Math.PI;
     flipSlope = (-goal - pitch) / flipLeft;
@@ -248,6 +309,7 @@ export function setupInspect(options: {
   $('inspect-in').addEventListener('click', () => zoomBy(1 / 1.3));
   $('inspect-out').addEventListener('click', () => zoomBy(1.3));
   $('inspect-spin').addEventListener('click', () => setSpin(!spinning));
+  $('inspect-home').addEventListener('click', goHome);
   $('inspect-close').addEventListener('click', () => api.close());
   box.addEventListener('keydown', (e) => {
     // Tant que l'examen est ouvert, les touches ne déplacent pas le visiteur derrière lui.
@@ -260,6 +322,7 @@ export function setupInspect(options: {
     else if (e.key === '+' || e.key === '=') zoomBy(1 / 1.3);
     else if (e.key === '-') zoomBy(1.3);
     else if ((e.key === 'r' || e.key === 'R') && twoFaced) flip();
+    else if (e.key === 'Home' || e.key === '0') goHome();
     else return;
     setSpin(false);
     e.preventDefault();
@@ -270,7 +333,7 @@ export function setupInspect(options: {
       return art !== null;
     },
     get state() {
-      return { yaw, pitch, distance, spinning, staged: studio.visible };
+      return { yaw, pitch, distance, spinning, staged, plateau: staged ? presence : 0 };
     },
     lens(aspect) {
       return coin ? coinLens(coin, aspect).fov : null;
@@ -285,6 +348,8 @@ export function setupInspect(options: {
       $('inspect-in').setAttribute('aria-label', t.zoomIn);
       $('inspect-out').setAttribute('aria-label', t.zoomOut);
       $('inspect-spin').setAttribute('aria-label', t.inspectSpin);
+      $('inspect-home').setAttribute('aria-label', t.inspectHome);
+      $('inspect-home').title = t.inspectHome;
       const model = target.config.type === 'sculpture' ? (target.config.model as { coinBack?: string }) : null;
       twoFaced = Boolean(model?.coinBack);
       flipLeft = 0;
@@ -320,6 +385,10 @@ export function setupInspect(options: {
         yaw = Math.atan2(home.x - target.center.x, home.z - target.center.z);
         pitch = !size ? 0.12 : inspectPitch(size.y, Math.max(size.x, size.z));
       }
+      start.yaw = yaw;
+      start.pitch = pitch;
+      start.distance = range.start;
+      returning = false;
       setSpin(!stillMotion);
 
       // Le cartel de l'œuvre, à l'écran.
@@ -332,8 +401,9 @@ export function setupInspect(options: {
       background = scene.background;
       scene.background = studioBackdrop;
       // Un objet se pose sur le plateau du studio ; une pièce de monnaie, tenue face au regard, n'en a pas besoin.
-      const staged = !flatCoin && target.shape !== undefined && size !== null;
-      studio.visible = fill.visible = rim.visible = staged;
+      staged = !flatCoin && target.shape !== undefined && size !== null;
+      fill.visible = rim.visible = staged;
+      fadeStudio(1);
       if (staged) {
         const bounds = new THREE.Box3().setFromObject(target.shape!);
         const radius = Math.max(PLATEAU.least, (Math.hypot(size!.x, size!.z) / 2) * PLATEAU.spread);
@@ -362,6 +432,7 @@ export function setupInspect(options: {
       document.body.classList.remove('inspecting');
       camera.layers.set(0);
       scene.background = background;
+      staged = returning = false;
       studio.visible = fill.visible = rim.visible = false;
       if (coin) {
         coin = 0;
@@ -385,6 +456,17 @@ export function setupInspect(options: {
         flipLeft -= step;
         dirty = true;
       }
+      if (returning) {
+        // Le plus court chemin autour de l'objet : jamais plus d'un demi-tour.
+        const left = Math.atan2(Math.sin(start.yaw - yaw), Math.cos(start.yaw - yaw));
+        const up = start.pitch - pitch;
+        const arrived = Math.abs(left) < 0.002 && Math.abs(up) < 0.002;
+        const ease = arrived ? 1 : 1 - Math.exp(-dt * RETURN);
+        yaw += left * ease;
+        pitch += up * ease;
+        returning = !arrived;
+        dirty = true;
+      }
       if (Math.abs(wanted - distance) > 0.001) {
         distance += (wanted - distance) * (1 - Math.exp(-dt * 8));
         dirty = true;
@@ -393,6 +475,13 @@ export function setupInspect(options: {
       const flat = Math.cos(pitch) * distance;
       camera.position.set(c.x + Math.sin(yaw) * flat, c.y + Math.sin(pitch) * distance, c.z + Math.cos(yaw) * flat);
       camera.lookAt(c);
+      if (staged) {
+        // L'angle sous lequel le regard voit le plateau, depuis le centre de celui-ci.
+        const rise = camera.position.y - studio.position.y;
+        const away = Math.hypot(camera.position.x - studio.position.x, camera.position.z - studio.position.z);
+        const seen = plateauPresence(Math.atan2(rise, away));
+        if (seen !== presence) fadeStudio(seen);
+      }
       if (rim.visible) {
         // Les lumières du studio suivent le regard : l'appoint vient d'un peu à gauche et d'en haut, le contre-jour
         // de derrière l'objet, haut placé. D'où qu'on regarde, l'objet garde son contour.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coinLens, inspectPitch, inspectRange } from '../../src/inspect';
+import { coinLens, inspectPitch, inspectRange, plateauPresence } from '../../src/inspect';
 
 // Caméra de la visite : champ vertical de 68°, écran 16:9.
 const tan = Math.tan((68 * Math.PI) / 360);
@@ -93,5 +93,41 @@ describe('examen d’un objet : angle de départ', () => {
     expect(inspectPitch(0.14, 0.25)).toBeGreaterThan(inspectPitch(0.22, 0.3));
     expect(inspectPitch(0.01, 1)).toBe(0.8);
     expect(inspectPitch(0.2, 0)).toBe(0.12);
+  });
+});
+
+describe('examen d’un objet : le plateau du studio', () => {
+  const deg = (angle: number) => (angle * Math.PI) / 180;
+
+  it('vu de haut, il est plein ; au ras de son plan et en dessous, il a disparu', () => {
+    for (const angle of [90, 45, 20, 12.5]) expect(plateauPresence(deg(angle))).toBe(1);
+    for (const angle of [1.5, 0, -10, -70]) expect(plateauPresence(deg(angle))).toBe(0);
+  });
+
+  it('entre les deux, il s’estompe en douceur, sans saut', () => {
+    let last = 1;
+    for (let angle = 13; angle >= 1; angle -= 0.25) {
+      const now = plateauPresence(deg(angle));
+      expect(now).toBeLessThanOrEqual(last);
+      // Un quart de degré ne lui retire jamais plus de quelques centièmes : rien qui ressemble à une disparition.
+      expect(last - now).toBeLessThan(0.05);
+      last = now;
+    }
+    expect(last).toBe(0);
+    // À mi-chemin, il est à moitié là.
+    expect(plateauPresence(deg(7.02))).toBeCloseTo(0.5, 1);
+  });
+
+  it('au départ de l’examen, même sur un téléphone, on le voit d’assez haut pour qu’il soit plein', () => {
+    // Le cas le plus rasant : un tout petit objet aussi haut que large, que l'on regarde de loin pour sa taille (14°).
+    const tan = Math.tan((68 * Math.PI) / 360);
+    for (const aspect of [16 / 9, 390 / 844, 0.42]) {
+      for (const [height, span] of [[0.03, 0.028], [0.3, 0.3], [1.7, 0.5], [0.268, 0.334], [0.07, 0.27]]) {
+        const { start } = inspectRange(height, span, (span * Math.SQRT2) / 2, tan, aspect);
+        const pitch = inspectPitch(height, span);
+        const seen = Math.atan2(Math.sin(pitch) * start + height / 2, Math.cos(pitch) * start);
+        expect(plateauPresence(seen)).toBe(1);
+      }
+    }
   });
 });
