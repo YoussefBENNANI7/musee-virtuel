@@ -1,6 +1,6 @@
 # Musée virtuel personnalisable : état du projet
 
-Mis à jour le 30 novembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
+Mis à jour le 8 décembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
 
 ---
 
@@ -1007,6 +1007,34 @@ Remarque du porteur après les lots 1 et 2 : dans « Examiner », le plateau sou
 - **Remis au porteur** : une planche privée, avant et après, sur ordinateur et sur téléphone, avec la photo et le modèle vus du même endroit.
 - **Versé dans `main` le 6 décembre 2026, sur l'accord du porteur** (« oui, verse le lot 3 dans main »), moteur et musée (branche `claude/objets-3d` du dépôt privé). Relancés juste avant : 389 tests unitaires et 122 tests dans un navigateur, tous au vert ; la lumière calculée des trois salles du musée correspond à leur état (aucune à recalculer).
 
+### Esthétique et confort de visite : six lots menés d'un seul tenant (8 décembre 2026)
+
+Demande du porteur, après une recherche de bibliothèques libres : mener les six lots en autonomie, avec ses accords 1 à 6 (bibliothèques libres compatibles avec la vente du moteur, accès au site Poly Haven, identité visuelle et choix de la police délégués, travail sur la branche `claude/focused-brahmagupta-dsax2k`, musée des 120 ans compris). Il n'a pas de casque : le lot 5 a été fait en casque émulé. **Rien n'est versé dans `main` : en attente de son accord.**
+
+- **Lot 1, finitions de l'image** (`src/engine/finitions.ts`). L'image est dessinée à part puis retouchée : ombres de contact (un cadre contre son mur, un socle sur le sol), léger halo autour des lumières, coins un peu assombris. Bibliothèques `postprocessing` (licence Zlib) et `n8ao` (licence ISC).
+  - **Réservées à un ordinateur doté d'une carte graphique**, au niveau de qualité le plus élevé. Jamais sur téléphone, jamais dans le casque. Elles sont abandonnées en cours de visite si l'appareil peine (dès que la définition de l'image a dû être ramenée à 1).
+  - **Les couleurs ne changent pas** : les murs et les sols, peints à leur couleur exacte, échappent toujours à la correction des tons ; l'image dessinée à part se présente au moteur comme celle d'un casque, pour garder cette règle.
+  - **Réglages retenus** (`REGLAGES`) : ombres de 28 cm de portée, force 2,2. Un premier réglage plus fort (50 cm, force 3) grisait les salles blanches : écarté. **Limite** : le puits de la verrière reste très légèrement assombri.
+  - **Effet discret, voulu** : on le voit sur une comparaison avant et après, peu sur une image seule.
+- **Lot 2, verre et ombres.**
+  - **Verre des vitrines et des cloches** (`glassMaterial`, dans `engine/vitrines.ts`) : presque invisible de face (7 %), plus présent quand le regard le rase (55 %), comme un vrai verre. Les cloches des objets reçoivent le même verre.
+  - **Ombres portées au bord lisse** : les ombres des sculptures avaient un grain visible de près. Sur ordinateur avec carte graphique, elles sont maintenant floutées dans leur image. **Sans carte graphique, ce calcul prend 1,6 s à chaque sculpture qui arrive (contre 0,13 s)** : il suit donc la même règle que les finitions (`wantsSmoothShadows`). Le reste des appareils garde les ombres d'avant.
+  - **Essayé et écarté** : une image d'environnement de Poly Haven (« Sculpture Exhibition », licence CC0) pour les reflets des bronzes et des dorures. Elle réchauffait tout le musée ; une fois neutralisée, elle n'apportait rien de visible par rapport à l'environnement actuel. Retirée, aucun fichier gardé. Le reflet du sol, lui, était déjà flou : rien à y gagner.
+- **Lot 3, texte net : rien à changer.** Contrôle fait en haute définition, de près : les cartels et le lettrage mural sont déjà nets. La bibliothèque `troika-three-text` n'a donc pas été intégrée. **Elle redeviendra utile pour l'arabe** (écriture de droite à gauche, ligatures).
+- **Lot 4, interface.**
+  - **Police du musée : Newsreader**, livrée avec le musée (licence OFL, plus aucune dépendance aux polices de l'appareil). Avant : Georgia, absente de la plupart des téléphones Android, qui montraient une police de remplacement. La police sert partout : interface, fiches, cartels, lettrage mural, casque (`src/engine/police.ts`). Le musée attend qu'elle soit arrivée avant de dessiner les textes de la 3D, 2,5 s au plus.
+  - **Deux autres candidates gardées pour l'avis du porteur** : Fraunces (plus de caractère, mais grasse dans les petits textes) et Cormorant Garamond (élégante, mais trop fine pour un cartel lu de loin). `?police=fraunces`, `?police=cormorant`, `?police=georgia` pour comparer. **Les deux polices non retenues seront retirées du moteur une fois le choix confirmé.** L'éditeur garde sa police.
+  - **Fiche d'œuvre animée** : elle glisse en place et s'efface en douceur, sur ordinateur seulement, et jamais si le visiteur a demandé moins d'animations.
+- **Lot 5, casque VR (en casque émulé, Meta Quest 3).**
+  - **Fiche de l'œuvre redessinée** aux couleurs du musée : papier clair, vert du musée, filets, bouton d'écoute.
+  - **Menu dans le casque**, ouvert par la gâchette latérale de la manette : le plan (toucher une salle y mène) et les parcours (chaque étape amène devant l'œuvre et ouvre sa fiche). Les deux manquaient dans le casque.
+  - **Non vérifié sur un vrai casque** : lisibilité, confort, taille du menu, prise en main. À essayer dès qu'un casque est disponible.
+- **Lot 6, accessibilité.** Contrôle automatique des règles WCAG 2.1, niveaux A et AA (outil `axe-core`, utilisé pour les tests seulement, licence MPL 2.0), sur dix écrans : vue simplifiée, accueil, visite, fiche, parcours, plan, carnet, sur ordinateur et sur téléphone. **Un seul défaut trouvé, corrigé** : le nom lu par un lecteur d'écran pour les boutons du carnet ne reprenait pas leur texte affiché. Ce contrôle fait maintenant partie des tests (`tests/e2e/accessibilite.spec.ts`). **Limite** : un outil automatique ne trouve qu'une partie des défauts ; un essai avec un vrai lecteur d'écran (VoiceOver sur le Mac) reste à faire.
+- **Environnement de travail** : les sites `polyhaven.com`, `api.polyhaven.com` et `dl.polyhaven.org` ont été ajoutés à l'environnement « musee-virtuel », avec l'accord du porteur.
+- **Tests** : 393 tests unitaires et 128 tests dans un navigateur, tous au vert sur l'état final. Le navigateur des tests n'a pas de carte graphique : les finitions et les ombres lisses y sont forcées par l'adresse pour être contrôlées, et leur fluidité réelle n'a pas pu être mesurée ici.
+- **À vérifier par le porteur, sur son Mac** : la fluidité avec les finitions (elles s'activent seules sur un Mac récent), le rendu de la police sur son téléphone, et le choix entre les trois polices.
+- **Remis au porteur** : une page privée, avant et après, lot par lot, sur ordinateur et sur téléphone, pour les deux musées, avec les trois polices.
+
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
 - ~~Chambre forte plus claire~~ : piste « Ivoire et laiton » choisie, appliquée et versée dans `main` le 30 novembre 2026 (voir « Chambre forte plus claire : deux pistes à comparer »).
@@ -1136,7 +1164,10 @@ Remarque du porteur après les lots 1 et 2 : dans « Examiner », le plateau sou
 
 - L'agrandissement en haute définition n'existe que dans la visite 3D, pas dans la vue simplifiée ni en casque.
 - L'arabe (écriture de droite à gauche) n'est pas encore géré par l'interface.
-- Dans le casque VR, ni les parcours ni le plan ne sont disponibles.
+- Dans le casque VR, le plan et les parcours passent par un menu (gâchette latérale), vérifié en casque émulé seulement.
+- Les finitions de l'image et les ombres au bord lisse demandent une carte graphique : elles n'existent ni sur téléphone, ni dans le casque, ni sur un ordinateur qui dessine la 3D avec son processeur. Leur fluidité n'a pas été mesurée sur un vrai appareil.
+- Avec les finitions, le puits d'une verrière est très légèrement assombri.
+- L'accessibilité est contrôlée par un outil automatique, pas encore par un essai avec un lecteur d'écran.
 - La VR n'a été testée qu'en émulation (casque Meta Quest 3 émulé).
 - La voix de synthèse n'est pas garantie sur les navigateurs de casque : sans elle, le bouton d'écoute ne s'affiche pas.
 - En casque, la marche au joystick (le point d'appui et l'arrêt au ras, voir « Casque : le joystick répond toujours, et amène au ras des obstacles ») n'a été vérifiée qu'en casque émulé. L'émulateur tient le casque immobile : les mouvements naturels de la tête ont été simulés, pas observés. **À confirmer sur un vrai casque.**
@@ -1171,7 +1202,7 @@ src/main.ts                 Démarrage : chargement et contrôle de la configura
 src/choix.ts                Page de choix des musées (museums/index.json) ; bouton « Mode administrateur » en développement
 src/visit3d.ts              Visite 3D : fiches, parcours, plan, boucle de rendu
 src/simple.ts               Vue simplifiée, sans 3D
-src/vr.ts                   Visite en casque VR
+src/vr.ts                   Visite en casque VR : fiche de l'œuvre, menu du plan et des parcours
 src/audio.ts                Audioguide
 src/zoom.ts                 Agrandissement d'une œuvre en haute définition
 src/ui.ts                   Textes de l'interface (français, anglais)
@@ -1186,6 +1217,8 @@ src/engine/validate.ts      Contrôle de la configuration, erreurs lisibles
 src/engine/styles.ts        Styles d'architecture : contemporain (par défaut), classique
 src/engine/decors.ts        Décors des salles : bibliothèque, réglages, décor demandé dans l'adresse
 src/engine/quality.ts       Niveaux de qualité selon l'appareil
+src/engine/finitions.ts     Finitions de l'image sur ordinateur : ombres de contact, halo des lumières, coins assombris
+src/engine/police.ts        Police du musée, livrée avec lui : la police retenue et les candidates à comparer
 src/engine/layout.ts        Géométrie du plan : murs, portes, zones de marche (sans rendu, testée seule)
 src/engine/lighting.ts      Calcul de l'éclairage des salles
 src/engine/building.ts      Construction du bâtiment : sols, murs, plafonds, verrières
@@ -1196,7 +1229,7 @@ src/engine/plans.ts         Plans proposés à la création d'un musée
 src/engine/world.ts         Assemblage du musée, règles de déplacement, points de vue
 src/engine/lumiere.ts       Lumière précalculée : atlas de lumière de chaque salle, empreinte, export pour Blender
 src/engine/marche.ts        Règle de marche : petits pas, arrêt au ras des obstacles, glissement le long des murs, point d'appui du visiteur en casque (sans rendu, testée seule)
-src/engine/vitrines.ts      Vitrines à pièces de monnaie : la pièce, ses deux faces, son métal
+src/engine/vitrines.ts      Vitrines à pièces de monnaie : la pièce, ses deux faces, son métal ; le verre des vitrines et des cloches
 src/engine/relief.ts        Relief d'une pièce de monnaie, déduit de sa photo (sans rendu pour le calcul, testé seul)
 src/engine/monnaie.ts       Forme d'une pièce de monnaie : contour lu sur la transparence de sa photo, faces et tranche arrondie
 src/engine/plafond.ts       Faux plafond le long d'un mur : bord en courbe, sous-face, retombée, spots encastrés
@@ -1218,8 +1251,8 @@ scripts/lumiere.mjs         Lumière précalculée des salles (« npm run lumier
 scripts/lumiere-installer.mjs  Prépare un ordinateur pour ce calcul (« npm run lumiere:installer »)
 scripts/editeur-serveur.mjs Service d'écriture de l'éditeur, ajouté au serveur de développement : musées, images,
                             page de choix et couvertures, calcul de la lumière, rétablissement de la démonstration
-tests/unit/                 Tests unitaires (Vitest) : 328 tests
-tests/e2e/                  Tests dans un navigateur (Playwright) : 110 tests
+tests/unit/                 Tests unitaires (Vitest) : 393 tests
+tests/e2e/                  Tests dans un navigateur (Playwright) : 128 tests
 tests/fixtures/             Musée de test figé, indépendant de la démo
 docs/selection-oeuvres.md   Sélection d'œuvres réelles : source et licence de chaque pièce
 docs/selection-oeuvres.json Les mêmes données, pour l'intégration
@@ -1238,6 +1271,9 @@ vercel.json                 Configuration de l'hébergement (pas encore relié)
 | `?accueil=non` | Ouvre la visite 3D sans passer par l'écran d'accueil |
 | `?presentation=essentiels` | Lance ce parcours en mode présentation dès l'entrée : il se déroule seul, avec la voix |
 | `?debug` | Affiche le détail des erreurs de configuration, même dans la version publiée |
+| `?finitions=0`, `?finitions=1` | Coupe ou force les finitions de l'image (ombres de contact, halo, coins assombris), pour comparer |
+| `?ombres=lisses`, `?ombres=grain` | Force les ombres au bord lisse, ou celles d'avant |
+| `?police=fraunces`, `?police=cormorant`, `?police=georgia` | Montre le musée dans une autre police, pour comparer |
 | `?lumiere=0` | Montre le musée sans sa lumière précalculée (éclairage par formule), pour comparer |
 | `?cadres=tableau:dore-ancien` | Montre les œuvres dans d'autres cadres, sans toucher à la configuration. Familles `tableau`, `papier`, `caisse` ; plusieurs demandes se séparent par des virgules. Voir « Cadres en relief » |
 
