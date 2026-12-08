@@ -1,3 +1,4 @@
+import { serif } from './police';
 import * as THREE from 'three';
 import { EYE_HEIGHT } from './layout';
 
@@ -195,7 +196,7 @@ export function lecternTexture(title: string, year: string, artist: string, opti
   let size = LECTERN_TITLE_SIZES[LECTERN_TITLE_SIZES.length - 1];
   let lines: string[] = [];
   for (const candidate of LECTERN_TITLE_SIZES) {
-    g.font = `italic ${candidate}px Georgia, 'Times New Roman', serif`;
+    g.font = `italic ${candidate}px ${serif()}`;
     lines = wrap(g, title, inner);
     size = candidate;
     if (lines.length * candidate * 1.12 <= room) break;
@@ -216,7 +217,7 @@ export function lecternTexture(title: string, year: string, artist: string, opti
   g.fillRect(margin, rule, 110, 6);
   if (hasYear) {
     g.fillStyle = dark ? '#c9c3b6' : '#3f3c37';
-    g.font = `56px Georgia, 'Times New Roman', serif`;
+    g.font = `56px ${serif()}`;
     g.fillText(year, margin, rule + 78, inner);
   }
 

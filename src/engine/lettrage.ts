@@ -1,3 +1,4 @@
+import { serif } from './police';
 import * as THREE from 'three';
 import type { Decor } from './decors';
 import type { LetteringConfig } from './types';
@@ -58,7 +59,7 @@ export function drawLettering(cfg: LetteringConfig, text: string, color: string,
   const line = lineHeight(cfg);
   // Points de l'image par ligne de texte : un titre se lit de loin, un texte de près.
   const px = Math.round((isText ? 44 : 120) * sharp);
-  const font = isText ? `400 ${Math.round(px * 0.74)}px "Helvetica Neue", Helvetica, Arial, sans-serif` : `600 ${Math.round(px * 0.8)}px Georgia, "Times New Roman", serif`;
+  const font = isText ? `400 ${Math.round(px * 0.74)}px "Helvetica Neue", Helvetica, Arial, sans-serif` : `600 ${Math.round(px * 0.8)}px ${serif()}`;
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d')!;
   g.font = font;

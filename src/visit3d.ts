@@ -113,9 +113,12 @@ export function startVisit(app: App): View {
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
-    sun.shadow.radius = 4;
+    // Ombres floutées une fois pour toutes dans leur image (méthode « VSM ») : leur bord est doux et lisse.
+    // L'autre méthode adoucit le bord à chaque image, par tirages au hasard : il en sortait granuleux.
+    sun.shadow.radius = 5;
+    sun.shadow.blurSamples = 16;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.VSMShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   }

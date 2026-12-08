@@ -1,3 +1,4 @@
+import { serif } from './police';
 import * as THREE from 'three';
 import { imageUrl } from './images';
 import { applyLayers, blurredBlots, type Blot, type RGB } from './nuages';
@@ -837,14 +838,14 @@ export function labelTexture(title: string, artist: string, year: string, qualit
   g.fillStyle = dark ? '#191a1d' : '#fbfaf6';
   g.fillRect(0, 0, 512, 256);
   g.fillStyle = dark ? '#ece7dc' : '#1c1b19';
-  g.font = '600 40px Georgia, serif';
+  g.font = `600 40px ${serif()}`;
   g.fillText(artist, 32, 70, 448);
   // Un titre long se replie sur deux lignes plutôt que de se tasser.
-  g.font = 'italic 34px Georgia, serif';
+  g.font = `italic 34px ${serif()}`;
   const lines = wrapLabel(g, title, 448);
-  if (lines.length > 1) g.font = 'italic 30px Georgia, serif';
+  if (lines.length > 1) g.font = `italic 30px ${serif()}`;
   lines.slice(0, 2).forEach((line, i) => g.fillText(line, 32, (lines.length > 1 ? 118 : 128) + i * 38, 448));
-  g.font = '28px Georgia, serif';
+  g.font = `28px ${serif()}`;
   g.fillStyle = dark ? '#a9a498' : '#5b5852';
   g.fillText(year, 32, lines.length > 1 ? 206 : 184, 448);
   const tex = new THREE.CanvasTexture(c);

@@ -1,9 +1,16 @@
+import '@fontsource-variable/newsreader/wght.css';
+import '@fontsource-variable/newsreader/wght-italic.css';
+import '@fontsource-variable/fraunces/wght.css';
+import '@fontsource-variable/fraunces/wght-italic.css';
+import '@fontsource-variable/cormorant-garamond/wght.css';
+import '@fontsource-variable/cormorant-garamond/wght-italic.css';
 import './style.css';
 import { loadFilm, showWelcome } from './accueil';
 import { AudioGuide } from './audio';
 import { loadMuseumList, showChooser } from './choix';
 import { withDecorOverrides } from './engine/decors';
 import { filmOf } from './engine/ouverture';
+import { choosePolice, setPolice, VARIANTES } from './engine/police';
 import { detectQuality } from './engine/quality';
 import { resolveStyle } from './engine/styles';
 import { tr, type MuseumConfig } from './engine/types';
@@ -27,9 +34,24 @@ function hasWebGL(): boolean {
   }
 }
 
+/**
+ * Met le musée dans sa police, et attend qu'elle soit arrivée : les cartels et le lettrage de la 3D sont
+ * dessinés une fois pour toutes, ils garderaient sinon la police de secours. Au-delà de 2,5 s (réseau lent,
+ * fichier manquant), la visite démarre quand même.
+ */
+async function applyPolice(demande: string | null) {
+  const police = choosePolice(demande);
+  setPolice(police);
+  document.documentElement.style.setProperty('--serif', police.famille);
+  if (!police.charger || !document.fonts) return;
+  const loading = Promise.all(VARIANTES.map((v) => document.fonts.load(`${v} 16px '${police.charger}'`))).catch(() => {});
+  await Promise.race([loading, new Promise((done) => setTimeout(done, 2500))]);
+}
+
 async function start() {
   // Chaque musée client est un dossier de configuration : ?m=identifiant
   const params = new URLSearchParams(location.search);
+  const police = applyPolice(params.get('police'));
   // Sans aucun réglage dans l'adresse, et si plusieurs musées sont proposés, on laisse choisir.
   const list = await loadMuseumList();
   if (!location.search && list.length > 1) {
@@ -78,6 +100,8 @@ async function start() {
   // se charge avant tout le reste : les images du musée, demandées par dizaines, le retarderaient.
   const filmSrc = welcome && !matchMedia('(prefers-reduced-motion: reduce)').matches ? filmOf(museum, base, Math.min(innerWidth, innerHeight) <= 600) : null;
   const film = filmSrc ? loadFilm(filmSrc) : null;
+  // Les textes de la 3D se dessinent dans la police du musée : on l'attend.
+  if (!simple) await police;
   const view = simple ? startSimple(app, !webgl) : startVisit(app);
 
   // Un lien ramène à la page de choix quand plusieurs musées sont proposés.
