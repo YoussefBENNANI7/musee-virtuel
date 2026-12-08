@@ -5,8 +5,8 @@
  * les mêmes polices (Georgia manque sur la plupart des téléphones Android), et le musée changeait donc de
  * visage d'un écran à l'autre. Georgia reste la police de secours, le temps du chargement.
  *
- * `?police=newsreader|fraunces|cormorant|georgia` dans l'adresse montre le musée dans une autre police,
- * pour comparer. Toutes sont libres (licence OFL), servies par le musée lui-même.
+ * Newsreader, choisie par le porteur du projet le 8 décembre 2026 (licence OFL), est servie par le musée
+ * lui-même. `?police=georgia` dans l'adresse montre le musée dans l'ancienne police, pour comparer.
  */
 export interface Police {
   id: string;
@@ -22,8 +22,6 @@ const SECOURS = `Georgia, 'Times New Roman', serif`;
 
 export const POLICES: Record<string, Police> = {
   newsreader: { id: 'newsreader', nom: 'Newsreader', famille: `'Newsreader Variable', ${SECOURS}`, charger: 'Newsreader Variable' },
-  fraunces: { id: 'fraunces', nom: 'Fraunces', famille: `'Fraunces Variable', ${SECOURS}`, charger: 'Fraunces Variable' },
-  cormorant: { id: 'cormorant', nom: 'Cormorant Garamond', famille: `'Cormorant Garamond Variable', ${SECOURS}`, charger: 'Cormorant Garamond Variable' },
   georgia: { id: 'georgia', nom: 'Georgia (police de l’appareil)', famille: SECOURS },
 };
 

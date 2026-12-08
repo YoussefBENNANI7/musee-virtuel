@@ -1009,7 +1009,7 @@ Remarque du porteur après les lots 1 et 2 : dans « Examiner », le plateau sou
 
 ### Esthétique et confort de visite : six lots menés d'un seul tenant (8 décembre 2026)
 
-Demande du porteur, après une recherche de bibliothèques libres : mener les six lots en autonomie, avec ses accords 1 à 6 (bibliothèques libres compatibles avec la vente du moteur, accès au site Poly Haven, identité visuelle et choix de la police délégués, travail sur la branche `claude/focused-brahmagupta-dsax2k`, musée des 120 ans compris). Il n'a pas de casque : le lot 5 a été fait en casque émulé. **Rien n'est versé dans `main` : en attente de son accord.**
+Demande du porteur, après une recherche de bibliothèques libres : mener les six lots en autonomie, avec ses accords 1 à 6 (bibliothèques libres compatibles avec la vente du moteur, accès au site Poly Haven, identité visuelle et choix de la police délégués, travail sur la branche `claude/focused-brahmagupta-dsax2k`, musée des 120 ans compris). Il n'a pas de casque : le lot 5 a été fait en casque émulé. **Versé dans `main` le 8 décembre 2026, sur son accord** (« verse les lots dans main »), et sauvegardé sous l'étiquette `sauvegarde-2026-12-08`.
 
 - **Lot 1, finitions de l'image** (`src/engine/finitions.ts`). L'image est dessinée à part puis retouchée : ombres de contact (un cadre contre son mur, un socle sur le sol), léger halo autour des lumières, coins un peu assombris. Bibliothèques `postprocessing` (licence Zlib) et `n8ao` (licence ISC).
   - **Réservées à un ordinateur doté d'une carte graphique**, au niveau de qualité le plus élevé. Jamais sur téléphone, jamais dans le casque. Elles sont abandonnées en cours de visite si l'appareil peine (dès que la définition de l'image a dû être ramenée à 1).
@@ -1023,7 +1023,7 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - **Lot 3, texte net : rien à changer.** Contrôle fait en haute définition, de près : les cartels et le lettrage mural sont déjà nets. La bibliothèque `troika-three-text` n'a donc pas été intégrée. **Elle redeviendra utile pour l'arabe** (écriture de droite à gauche, ligatures).
 - **Lot 4, interface.**
   - **Police du musée : Newsreader**, livrée avec le musée (licence OFL, plus aucune dépendance aux polices de l'appareil). Avant : Georgia, absente de la plupart des téléphones Android, qui montraient une police de remplacement. La police sert partout : interface, fiches, cartels, lettrage mural, casque (`src/engine/police.ts`). Le musée attend qu'elle soit arrivée avant de dessiner les textes de la 3D, 2,5 s au plus.
-  - **Deux autres candidates gardées pour l'avis du porteur** : Fraunces (plus de caractère, mais grasse dans les petits textes) et Cormorant Garamond (élégante, mais trop fine pour un cartel lu de loin). `?police=fraunces`, `?police=cormorant`, `?police=georgia` pour comparer. **Les deux polices non retenues seront retirées du moteur une fois le choix confirmé.** L'éditeur garde sa police.
+  - **Choix du porteur, le 8 décembre 2026 : Newsreader** (« je garde Newsreader »). Les deux autres candidates, montrées dans l'aperçu, ont été retirées du moteur : Fraunces (plus de caractère, mais grasse dans les petits textes) et Cormorant Garamond (élégante, mais trop fine pour un cartel lu de loin). `?police=georgia` montre encore l'ancienne police, pour comparer. L'éditeur garde sa police.
   - **Fiche d'œuvre animée** : elle glisse en place et s'efface en douceur, sur ordinateur seulement, et jamais si le visiteur a demandé moins d'animations.
 - **Lot 5, casque VR (en casque émulé, Meta Quest 3).**
   - **Fiche de l'œuvre redessinée** aux couleurs du musée : papier clair, vert du musée, filets, bouton d'écoute.
@@ -1032,7 +1032,7 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - **Lot 6, accessibilité.** Contrôle automatique des règles WCAG 2.1, niveaux A et AA (outil `axe-core`, utilisé pour les tests seulement, licence MPL 2.0), sur dix écrans : vue simplifiée, accueil, visite, fiche, parcours, plan, carnet, sur ordinateur et sur téléphone. **Un seul défaut trouvé, corrigé** : le nom lu par un lecteur d'écran pour les boutons du carnet ne reprenait pas leur texte affiché. Ce contrôle fait maintenant partie des tests (`tests/e2e/accessibilite.spec.ts`). **Limite** : un outil automatique ne trouve qu'une partie des défauts ; un essai avec un vrai lecteur d'écran (VoiceOver sur le Mac) reste à faire.
 - **Environnement de travail** : les sites `polyhaven.com`, `api.polyhaven.com` et `dl.polyhaven.org` ont été ajoutés à l'environnement « musee-virtuel », avec l'accord du porteur.
 - **Tests** : 393 tests unitaires et 128 tests dans un navigateur, tous au vert sur l'état final. Le navigateur des tests n'a pas de carte graphique : les finitions et les ombres lisses y sont forcées par l'adresse pour être contrôlées, et leur fluidité réelle n'a pas pu être mesurée ici.
-- **À vérifier par le porteur, sur son Mac** : la fluidité avec les finitions (elles s'activent seules sur un Mac récent), le rendu de la police sur son téléphone, et le choix entre les trois polices.
+- **À vérifier par le porteur, sur son Mac** : la fluidité avec les finitions (elles s'activent seules sur un Mac récent) et le rendu de la police sur son téléphone.
 - **Remis au porteur** : une page privée, avant et après, lot par lot, sur ordinateur et sur téléphone, pour les deux musées, avec les trois polices.
 
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
@@ -1218,7 +1218,7 @@ src/engine/styles.ts        Styles d'architecture : contemporain (par défaut), 
 src/engine/decors.ts        Décors des salles : bibliothèque, réglages, décor demandé dans l'adresse
 src/engine/quality.ts       Niveaux de qualité selon l'appareil
 src/engine/finitions.ts     Finitions de l'image sur ordinateur : ombres de contact, halo des lumières, coins assombris
-src/engine/police.ts        Police du musée, livrée avec lui : la police retenue et les candidates à comparer
+src/engine/police.ts        Police du musée, livrée avec lui (Newsreader)
 src/engine/layout.ts        Géométrie du plan : murs, portes, zones de marche (sans rendu, testée seule)
 src/engine/lighting.ts      Calcul de l'éclairage des salles
 src/engine/building.ts      Construction du bâtiment : sols, murs, plafonds, verrières
@@ -1273,7 +1273,7 @@ vercel.json                 Configuration de l'hébergement (pas encore relié)
 | `?debug` | Affiche le détail des erreurs de configuration, même dans la version publiée |
 | `?finitions=0`, `?finitions=1` | Coupe ou force les finitions de l'image (ombres de contact, halo, coins assombris), pour comparer |
 | `?ombres=lisses`, `?ombres=grain` | Force les ombres au bord lisse, ou celles d'avant |
-| `?police=fraunces`, `?police=cormorant`, `?police=georgia` | Montre le musée dans une autre police, pour comparer |
+| `?police=georgia` | Montre le musée dans l'ancienne police, celle de l'appareil, pour comparer |
 | `?lumiere=0` | Montre le musée sans sa lumière précalculée (éclairage par formule), pour comparer |
 | `?cadres=tableau:dore-ancien` | Montre les œuvres dans d'autres cadres, sans toucher à la configuration. Familles `tableau`, `papier`, `caisse` ; plusieurs demandes se séparent par des virgules. Voir « Cadres en relief » |
 
