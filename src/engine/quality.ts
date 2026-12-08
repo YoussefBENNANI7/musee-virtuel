@@ -57,3 +57,18 @@ export function detectQuality(params: URLSearchParams): Quality {
   };
   return { ...TIERS[chooseTier(device, params.get('q'))] };
 }
+
+/** Un ordinateur sans carte graphique dessine la 3D avec son processeur : son nom le trahit. */
+export function softwareRenderer(name: string): boolean {
+  return /swiftshader|llvmpipe|software|basic render/i.test(name);
+}
+
+/**
+ * Faut-il les finitions ? Oui sur un ordinateur doté d'une carte graphique, au niveau de qualité le plus élevé.
+ * `demande` est la valeur de `?finitions=` dans l'adresse : « 0 » les coupe, « 1 » les force.
+ */
+export function wantsFinitions(tier: Tier, rendererName: string, demande: string | null): boolean {
+  if (demande === '0') return false;
+  if (demande === '1') return true;
+  return tier === 'high' && !softwareRenderer(rendererName);
+}

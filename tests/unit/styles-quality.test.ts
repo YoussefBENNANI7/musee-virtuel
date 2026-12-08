@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTier, TIERS } from '../../src/engine/quality';
+import { chooseTier, softwareRenderer, TIERS, wantsFinitions } from '../../src/engine/quality';
 import { resolveStyle, STYLES } from '../../src/engine/styles';
 
 describe('styles', () => {
@@ -43,5 +43,29 @@ describe('qualité du rendu', () => {
     expect(TIERS.high.maxPixelRatio).toBeGreaterThan(TIERS.medium.maxPixelRatio);
     expect(TIERS.medium.maxPixelRatio).toBeGreaterThan(TIERS.low.maxPixelRatio);
     expect(TIERS.low.textureSize).toBeLessThan(TIERS.high.textureSize);
+  });
+});
+
+describe('finitions de l’image', () => {
+  const carte = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)';
+  const processeur = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)';
+
+  it('reconnaît un ordinateur qui dessine la 3D avec son processeur', () => {
+    expect(softwareRenderer(processeur)).toBe(true);
+    expect(softwareRenderer('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe(true);
+    expect(softwareRenderer('Microsoft Basic Render Driver')).toBe(true);
+    expect(softwareRenderer(carte)).toBe(false);
+  });
+
+  it('les réserve au niveau le plus élevé, sur un ordinateur doté d’une carte graphique', () => {
+    expect(wantsFinitions('high', carte, null)).toBe(true);
+    expect(wantsFinitions('medium', carte, null)).toBe(false);
+    expect(wantsFinitions('low', carte, null)).toBe(false);
+    expect(wantsFinitions('high', processeur, null)).toBe(false);
+  });
+
+  it('l’adresse les coupe ou les force', () => {
+    expect(wantsFinitions('high', carte, '0')).toBe(false);
+    expect(wantsFinitions('medium', processeur, '1')).toBe(true);
   });
 });

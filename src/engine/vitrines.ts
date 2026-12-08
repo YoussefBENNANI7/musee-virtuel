@@ -49,7 +49,30 @@ const DISPLAY_SCALE = 1;
 const noRaycast = () => {};
 
 /** Construit la vitrine vide. `beamTop` : hauteur d'où tombe son faisceau de lumière, ou 0 pour aucun. */
-export function buildVitrine(cfg: VitrineConfig, room: RoomConfig, decor: Decor, beamTop = 0): THREE.Group {
+/** Part de lumière que le verre renvoie : vu de face, puis vu en biais. */
+export const GLASS = { face: 0.07, grazing: 0.55 };
+
+/**
+ * Verre d'une cloche : presque invisible vu de face, il renvoie de plus en plus la salle à mesure que le regard
+ * devient rasant, comme un vrai verre. Sans environnement à refléter, il garde sa transparence uniforme.
+ */
+export function glassMaterial(env: THREE.Texture | null): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color: '#cfe8e2', transparent: true, opacity: GLASS.face, roughness: 0.05, depthWrite: false, envMap: env, envMapIntensity: 0.9 });
+  if (!env) return material;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      /* glsl */ `
+      float rasant = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 3.0);
+      diffuseColor.a = mix(${GLASS.face.toFixed(3)}, ${GLASS.grazing.toFixed(3)}, rasant);
+      #include <opaque_fragment>`,
+    );
+  };
+  material.customProgramCacheKey = () => 'verre-de-vitrine';
+  return material;
+}
+
+export function buildVitrine(cfg: VitrineConfig, room: RoomConfig, decor: Decor, beamTop = 0, env: THREE.Texture | null = null): THREE.Group {
   const group = new THREE.Group();
   group.position.set(room.position[0] + cfg.position[0], 0, room.position[1] + cfg.position[1]);
   // La face avant regarde le centre de la salle ; une vitrine placée au centre regarde le sud.
@@ -61,7 +84,7 @@ export function buildVitrine(cfg: VitrineConfig, room: RoomConfig, decor: Decor,
   tray.position.y = plinth + 0.0125;
   // Cloche de verre : presque invisible, on la devine à ses arêtes.
   const box = new THREE.BoxGeometry(side - 0.02, glass, side - 0.02);
-  const pane = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: '#cfe8e2', transparent: true, opacity: 0.07, roughness: 0.05, depthWrite: false }));
+  const pane = new THREE.Mesh(box, glassMaterial(env));
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: '#a9d6cb', transparent: true, opacity: 0.45 * objectLight(decor) + 0.2 }));
   pane.position.y = edges.position.y = plinth + 0.025 + glass / 2;
   pane.raycast = noRaycast;

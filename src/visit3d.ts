@@ -7,6 +7,8 @@ import { SUN_AZIMUTH } from './engine/lighting';
 import { DEFAULT_BAKE, bakeTargets, exportBakeScene, layoutLightmap, loadLumiere, roomContext, type BakeSettings, type LumiereState } from './engine/lumiere';
 import { buildMap } from './engine/map';
 import { buildFloorReflection } from './engine/reflection';
+import { createFinitions, rendererName, type Finitions } from './engine/finitions';
+import { wantsFinitions } from './engine/quality';
 import { fitFov, flightSeconds, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from './engine/ouverture';
 import { lecternReach } from './engine/pupitre';
 import { spoken } from './engine/narration';
@@ -126,6 +128,12 @@ export function startVisit(app: App): View {
       ? loadLumiere(new URL(museum.lumiere, new URL(app.base, location.href)).href, world.group, museum.rooms, lumiereContext, () => invalidate(), { light: quality.tier === 'low' })
       : Promise.resolve<LumiereState>({ applied: [], stale: [], missing: museum.rooms.map((r) => r.id) });
   if (reflection) scene.add(reflection.object);
+  // Finitions de l'image (ombres de contact, halo des lumières, coins assombris), sur ordinateur seulement :
+  // voir engine/finitions.ts. Hors du casque, toute image passe par `draw`.
+  let finitions: Finitions | null = wantsFinitions(quality.tier, rendererName(renderer), new URLSearchParams(location.search).get('finitions'))
+    ? createFinitions(renderer, scene, camera)
+    : null;
+  const draw = () => (finitions ? finitions.render() : renderer.render(scene, camera));
   controls.walkable = world.walkable;
   const first = world.spawn(museum.start.room);
   controls.teleport(first.x, first.z, first.yaw);
@@ -757,6 +765,7 @@ export function startVisit(app: App): View {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     renderer.setSize(w, h, false);
+    finitions?.resize(w, h);
     reflection?.resize(w * pixelRatio, h * pixelRatio);
     camera.aspect = w / h;
     // Sur un écran étroit, on élargit le champ pour garder la salle lisible. L'examen d'une pièce garde sa loupe.
@@ -802,7 +811,7 @@ export function startVisit(app: App): View {
     if (inspect.isOpen) {
       // Examen d'une sculpture : la caméra tourne autour d'elle, la visite attend.
       if (inspect.update(dt)) invalidate(200);
-      if (performance.now() <= renderUntil) renderer.render(scene, camera);
+      if (performance.now() <= renderUntil) draw();
       return;
     }
     if (intro && opening) {
@@ -864,7 +873,7 @@ export function startVisit(app: App): View {
       flow(now);
     }
     if (!rendering && !waterFrame) return;
-    renderer.render(scene, camera);
+    draw();
 
     // Si l'appareil reste sous 36 images par seconde en mouvement, on allège l'image par paliers.
     if (moving && pixelRatio > 1) {
@@ -877,6 +886,11 @@ export function startVisit(app: App): View {
           if (pixelRatio === 1 && reflection) {
             quality.reflections = false;
             reflection.object.visible = false;
+          }
+          // Et aux finitions de l'image : l'appareil n'a pas la carte graphique qu'elles demandent.
+          if (pixelRatio === 1 && finitions) {
+            finitions.dispose();
+            finitions = null;
           }
           resize();
         }
@@ -907,12 +921,13 @@ export function startVisit(app: App): View {
           closePanel();
           renderer.setPixelRatio(1);
           renderer.setSize(width, height, false);
+          finitions?.resize(width, height);
           reflection?.resize(width, height);
           camera.clearViewOffset();
           camera.aspect = width / height;
           camera.fov = 62;
           camera.updateProjectionMatrix();
-          renderer.render(scene, camera);
+          draw();
           const image = canvas.toDataURL('image/jpeg', 0.92);
           renderer.setPixelRatio(pixelRatio);
           resize();
@@ -976,7 +991,7 @@ export function startVisit(app: App): View {
       return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
     };
     Object.assign(window, {
-      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, flying: () => flight !== null, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
+      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, flying: () => flight !== null, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), finitions: () => finitions !== null, controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
         /** Salles éclairées par un atlas de lumière, une fois tout chargé. */
         lumiere: () => lumiere.then((state) => state.applied),
         /** Empreinte actuelle d'une salle : si elle diffère de celle de son atlas, la lumière est à recalculer. */

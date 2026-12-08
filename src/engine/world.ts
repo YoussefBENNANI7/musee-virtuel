@@ -173,7 +173,7 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
     // Vitrines : chaque pièce de monnaie y a sa place.
     const vitrines = new Map<string, THREE.Group>();
     for (const cfg of room.vitrines ?? []) {
-      const vitrine = buildVitrine(cfg, room, decor, rotunda ? rotunda.shape.wallHeight + 0.6 : 0);
+      const vitrine = buildVitrine(cfg, room, decor, rotunda ? rotunda.shape.wallHeight + 0.6 : 0, options.env);
       vitrines.set(cfg.id, vitrine);
       // Titre de la vitrine, en lettres de laiton sur la face avant de son socle.
       if (cfg.title) {
