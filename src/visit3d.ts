@@ -994,7 +994,7 @@ export function startVisit(app: App): View {
       return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
     };
     Object.assign(window, {
-      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, flying: () => flight !== null, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), finitions: () => finitions !== null, controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
+      __museum: { screenAt, marker, inspect, carnet, ambiance, presenting: () => presenting, flying: () => flight !== null, style: style.id, decors: Object.fromEntries([...world.decors].map(([id, d]) => [id, d.preset])), quality: quality.tier, reflections: () => Boolean(reflection?.object.visible), finitions: () => finitions !== null, controls, world, camera, rig, renderer, thumb, standBefore, screenOf, ids: () => [...byId.keys()], pixelRatio: () => pixelRatio, vrPanel: () => vr.panel, vr, vrUpdate: (dt: number) => vr.update(dt), vrSupport: () => vr.support(),
         /** Salles éclairées par un atlas de lumière, une fois tout chargé. */
         lumiere: () => lumiere.then((state) => state.applied),
         /** Empreinte actuelle d'une salle : si elle diffère de celle de son atlas, la lumière est à recalculer. */

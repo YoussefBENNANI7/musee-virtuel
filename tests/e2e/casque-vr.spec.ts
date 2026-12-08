@@ -469,3 +469,98 @@ test('sans casque, le bouton VR reste masqué', async ({ page }) => {
   await teleport(page, 0, 0, 0);
   await expect(page.locator('#vr')).toBeHidden();
 });
+
+/** Prise latérale d'une manette : le bouton sous le majeur. */
+async function squeeze(page: Page, hand: Hand) {
+  await page.evaluate((h) => (window as any).xrDevice.controllers[h].updateButtonValue('squeeze', 1), hand);
+  await page.waitForTimeout(400);
+  await page.evaluate((h) => (window as any).xrDevice.controllers[h].updateButtonValue('squeeze', 0), hand);
+  await page.waitForTimeout(400);
+}
+
+const menu = (page: Page) =>
+  page.evaluate(() => {
+    const vr = (window as any).__museum.vr;
+    return { visible: vr.menu.visible as boolean, zones: vr.zones() as { u: number; v: number }[], tour: vr.tour() as { id: string; index: number } | null };
+  });
+
+const press = (page: Page, target: 'panel' | 'menu', u: number, v: number) =>
+  page.evaluate(([target, u, v]) => (window as any).__museum.vr.press(target, u, v), [target, u, v] as const);
+
+test('en casque, la prise latérale ouvre le menu : le plan mène dans une salle, un parcours conduit d’œuvre en œuvre', async ({ page }) => {
+  await installHeadset(page);
+  const errors = await openMuseum(page, { spySpeech: true });
+  await enterVR(page, 0, 2.5, 0);
+  expect((await menu(page)).visible).toBe(false);
+
+  // Prise latérale : le menu s'ouvre devant le visiteur, avec les quatre salles et les deux parcours.
+  await squeeze(page, 'right');
+  const opened = await menu(page);
+  expect(opened.visible).toBe(true);
+  expect(opened.zones).toHaveLength(6);
+  const placed = await page.evaluate(() => {
+    const m = (window as any).__museum;
+    const head = m.camera.getWorldPosition(m.camera.position.clone());
+    return m.vr.menu.position.distanceTo(head) as number;
+  });
+  expect(placed).toBeGreaterThan(1);
+  expect(placed).toBeLessThan(1.6);
+
+  // Gâchette sur la deuxième salle du plan, la galerie (x de 6 à 14) : le visiteur y est porté, en zone praticable.
+  await press(page, 'menu', opened.zones[1].u, opened.zones[1].v);
+  await frames(page, 2);
+  const inRoom = await state(page);
+  expect(inRoom.head.x).toBeGreaterThan(6);
+  expect(inRoom.head.x).toBeLessThan(14);
+  expect(inRoom.walkable).toBe(true);
+  expect(inRoom.support.x).toBeCloseTo(inRoom.head.x, 1);
+  expect((await menu(page)).visible).toBe(false);
+
+  // La prise latérale referme aussi le menu.
+  await squeeze(page, 'left');
+  expect((await menu(page)).visible).toBe(true);
+  await squeeze(page, 'left');
+  expect((await menu(page)).visible).toBe(false);
+
+  // Un parcours : le visiteur est conduit devant la première étape, dont la fiche s'ouvre.
+  await squeeze(page, 'right');
+  const again = await menu(page);
+  await press(page, 'menu', again.zones[4].u, again.zones[4].v);
+  await frames(page, 2);
+  expect((await menu(page)).tour).toEqual({ id: 'essentiels', index: 0 });
+  const first = await state(page);
+  expect(first.panel).toBe(true);
+  expect(first.walkable).toBe(true);
+  // Il fait face à l'œuvre : elle est devant lui, à moins de quatre mètres.
+  const facing = await page.evaluate(() => {
+    const m = (window as any).__museum;
+    const art = m.world.artworks.find((a: any) => a.config.id === 'equilibre-no-7');
+    const head = m.camera.getWorldPosition(m.camera.position.clone());
+    const dir = m.camera.getWorldDirection(m.camera.position.clone());
+    const to = art.object.getWorldPosition(m.camera.position.clone()).sub(head);
+    const distance = Math.hypot(to.x, to.z);
+    return { distance, ahead: (to.x * dir.x + to.z * dir.z) / distance };
+  });
+  expect(facing.distance).toBeLessThan(4);
+  expect(facing.ahead).toBeGreaterThan(0.9);
+
+  // « Suivant », en bas à droite de la fiche : étape suivante, jusqu'à la dernière, qui termine le parcours.
+  for (let i = 1; i < 5; i++) {
+    await press(page, 'panel', 0.75, 0.1);
+    await frames(page, 2);
+    expect((await menu(page)).tour).toEqual({ id: 'essentiels', index: i });
+    const at = await state(page);
+    expect(at.panel).toBe(true);
+    expect(at.walkable).toBe(true);
+  }
+  await press(page, 'panel', 0.75, 0.1);
+  expect((await menu(page)).tour).toBeNull();
+  expect((await state(page)).panel).toBe(false);
+
+  // Sortie du casque : le menu disparaît, le visiteur reprend la visite à l'écran, là où il était.
+  await squeeze(page, 'right');
+  await page.evaluate(() => (window as any).__museum.renderer.xr.getSession().end());
+  await expect.poll(async () => (await state(page)).presenting).toBe(false);
+  expect((await menu(page)).visible).toBe(false);
+  expect(errors).toEqual([]);
+});
