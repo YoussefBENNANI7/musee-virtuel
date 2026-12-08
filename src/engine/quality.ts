@@ -72,3 +72,15 @@ export function wantsFinitions(tier: Tier, rendererName: string, demande: string
   if (demande === '1') return true;
   return tier === 'high' && !softwareRenderer(rendererName);
 }
+
+/**
+ * Faut-il les ombres au bord lisse ? Elles sont floutées une fois dans leur image, à chaque fois qu'une sculpture
+ * arrive : un instant sur une carte graphique, mais plus d'une seconde et demie sur un ordinateur qui dessine la 3D
+ * avec son processeur (mesuré : 1,6 s, contre 0,13 s pour une image ordinaire). Même règle que les finitions, donc.
+ * `demande` est la valeur de `?ombres=` dans l'adresse : « lisses » les force, « grain » garde les ombres d'avant.
+ */
+export function wantsSmoothShadows(tier: Tier, rendererName: string, demande: string | null): boolean {
+  if (demande === 'grain') return false;
+  if (demande === 'lisses') return true;
+  return tier === 'high' && !softwareRenderer(rendererName);
+}

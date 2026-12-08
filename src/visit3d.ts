@@ -8,7 +8,7 @@ import { DEFAULT_BAKE, bakeTargets, exportBakeScene, layoutLightmap, loadLumiere
 import { buildMap } from './engine/map';
 import { buildFloorReflection } from './engine/reflection';
 import { createFinitions, rendererName, type Finitions } from './engine/finitions';
-import { wantsFinitions } from './engine/quality';
+import { wantsFinitions, wantsSmoothShadows } from './engine/quality';
 import { fitFov, flightSeconds, mix, nearestAngle, openingOf, openingPose, smooth, type Pose } from './engine/ouverture';
 import { lecternReach } from './engine/pupitre';
 import { spoken } from './engine/narration';
@@ -113,12 +113,14 @@ export function startVisit(app: App): View {
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.03;
-    // Ombres floutées une fois pour toutes dans leur image (méthode « VSM ») : leur bord est doux et lisse.
-    // L'autre méthode adoucit le bord à chaque image, par tirages au hasard : il en sortait granuleux.
-    sun.shadow.radius = 5;
+    // Sur un ordinateur doté d'une carte graphique : ombres floutées une fois pour toutes dans leur image
+    // (méthode « VSM »), au bord doux et lisse. Ailleurs, le bord est adouci à chaque image par tirages au
+    // hasard : il est un peu granuleux, mais ce calcul-là ne coûte presque rien à l'arrivée d'une sculpture.
+    const smooth = wantsSmoothShadows(quality.tier, rendererName(renderer), new URLSearchParams(location.search).get('ombres'));
+    sun.shadow.radius = smooth ? 5 : 4;
     sun.shadow.blurSamples = 16;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.VSMShadowMap;
+    renderer.shadowMap.type = smooth ? THREE.VSMShadowMap : THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   }

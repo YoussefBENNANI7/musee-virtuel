@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTier, softwareRenderer, TIERS, wantsFinitions } from '../../src/engine/quality';
+import { chooseTier, softwareRenderer, TIERS, wantsFinitions, wantsSmoothShadows } from '../../src/engine/quality';
 import { resolveStyle, STYLES } from '../../src/engine/styles';
 
 describe('styles', () => {
@@ -67,5 +67,13 @@ describe('finitions de l’image', () => {
   it('l’adresse les coupe ou les force', () => {
     expect(wantsFinitions('high', carte, '0')).toBe(false);
     expect(wantsFinitions('medium', processeur, '1')).toBe(true);
+  });
+
+  it('les ombres au bord lisse suivent la même règle, et se forcent depuis l’adresse', () => {
+    expect(wantsSmoothShadows('high', carte, null)).toBe(true);
+    expect(wantsSmoothShadows('medium', carte, null)).toBe(false);
+    expect(wantsSmoothShadows('high', processeur, null)).toBe(false);
+    expect(wantsSmoothShadows('high', processeur, 'lisses')).toBe(true);
+    expect(wantsSmoothShadows('high', carte, 'grain')).toBe(false);
   });
 });

@@ -537,7 +537,7 @@ test('en casque, la prise latérale ouvre le menu : le plan mène dans une salle
     const art = m.world.artworks.find((a: any) => a.config.id === 'equilibre-no-7');
     const head = m.camera.getWorldPosition(m.camera.position.clone());
     const dir = m.camera.getWorldDirection(m.camera.position.clone());
-    const to = art.object.getWorldPosition(m.camera.position.clone()).sub(head);
+    const to = art.center.clone().sub(head);
     const distance = Math.hypot(to.x, to.z);
     return { distance, ahead: (to.x * dir.x + to.z * dir.z) / distance };
   });

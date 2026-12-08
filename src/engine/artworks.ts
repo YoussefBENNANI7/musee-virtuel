@@ -1,3 +1,4 @@
+import { glassMaterial } from './vitrines';
 import * as THREE from 'three';
 import { buildMat, buildMoulding, frameModel, frameScale, MAT_THICKNESS, shadowStrip, type FrameStyle } from './cadres';
 import { clearHeight, objectLight, type Decor } from './decors';
@@ -195,9 +196,9 @@ function accentLight(strength: number, plinth: number, top: number, beam: number
 }
 
 /** Cloche de verre d'un objet : presque invisible, on la devine à ses arêtes. `side` : côté ; `height` : hauteur. */
-function glassHood(side: number, height: number, decor: Decor): THREE.Group {
+function glassHood(side: number, height: number, decor: Decor, env: THREE.Texture | null): THREE.Group {
   const box = new THREE.BoxGeometry(side, height, side);
-  const pane = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: '#dfeeea', transparent: true, opacity: 0.07, roughness: 0.05, depthWrite: false }));
+  const pane = new THREE.Mesh(box, glassMaterial(env));
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: '#cfe3de', transparent: true, opacity: 0.3 * objectLight(decor) + 0.25 }));
   pane.raycast = noRaycast;
   edges.raycast = noRaycast;
@@ -479,7 +480,7 @@ export function placeSculpture(cfg: SculptureConfig, room: RoomConfig, parent: T
     if (cfg.hood) {
       if (hood) art.remove(hood);
       const tall = Math.max(cfg.height + 0.1, 0.24);
-      hood = glassHood(side - 0.03, tall, decor);
+      hood = glassHood(side - 0.03, tall, decor, ctx.env);
       hood.position.y = cfg.plinth + tall / 2;
       art.add(hood);
     }

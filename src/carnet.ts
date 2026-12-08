@@ -46,8 +46,13 @@ export function setupCarnet(app: App, actions: { goToRoom(roomId: string): void 
     const badge = document.createElement('span');
     badge.className = 'badge';
     badge.textContent = `${seen.size}/${all.size}`;
-    button.replaceChildren(t.carnet, badge);
-    button.setAttribute('aria-label', `${t.carnetTitle} : ${t.carnetCount.replace('{n}', String(seen.size)).replace('{total}', String(all.size))}`);
+    // Le nom lu par un lecteur d'écran vient du bouton lui-même : ce qui s'y lit, puis, pour qui ne le voit pas,
+    // le détail du compte. Une personne qui commande son appareil à la voix dit ainsi ce qu'elle voit.
+    const detail = document.createElement('span');
+    detail.className = 'sr-only';
+    detail.textContent = ` : ${t.carnetCount.replace('{n}', String(seen.size)).replace('{total}', String(all.size))}`;
+    button.replaceChildren(t.carnet, ' ', badge, detail);
+    button.removeAttribute('aria-label');
 
     $('carnet-title').textContent = t.carnetTitle;
     $('carnet-hint').textContent = t.carnetCount.replace('{n}', String(seen.size)).replace('{total}', String(all.size));
@@ -72,8 +77,13 @@ export function setupCarnet(app: App, actions: { goToRoom(roomId: string): void 
       const track = document.createElement('span');
       track.className = 'track';
       track.style.setProperty('--part', String(done / total));
-      row.append(name, count, track);
-      row.setAttribute('aria-label', `${tr(room.name, app.lang)} : ${done} / ${total}${done === total ? ` (${t.carnetRoomDone})` : ''}`);
+      row.append(name, ' ', count, track);
+      if (done === total) {
+        const finished = document.createElement('span');
+        finished.className = 'sr-only';
+        finished.textContent = ` (${t.carnetRoomDone})`;
+        row.append(finished);
+      }
       row.addEventListener('click', () => {
         dialog.hidden = true;
         actions.goToRoom(room.id);
