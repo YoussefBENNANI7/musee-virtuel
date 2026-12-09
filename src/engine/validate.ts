@@ -2,7 +2,7 @@ import { DECORS, clearHeight, coveOf, isDecorId, resolveDecor, type Decor } from
 import { frameMargin } from './accrochage';
 import { FRAMES, isFrameId } from './cadres';
 import { FOUNTAIN_RADIUS } from './fontaine';
-import { benchFootprint } from './furniture';
+import { COUNTER, benchFootprint, counterPlan } from './furniture';
 import { ART_CENTER_Y, MIN_DOOR_WIDTH, WALLS, buildLayout, inside, roomRect, wallFrame } from './layout';
 import { LETTERING, lineHeight } from './lettrage';
 import { isStyleId, type Style } from './styles';
@@ -93,6 +93,21 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
         error(where, `banc n° ${i + 1} : posé hors de la salle ou trop près d'un mur`);
       }
     }
+    if (room.counters !== undefined && !Array.isArray(room.counters)) error(where, 'comptoirs : "counters" doit être une liste de murs');
+    const counterWalls = new Set<unknown>();
+    for (const [i, counter] of (Array.isArray(room.counters) ? room.counters : []).entries()) {
+      const spot = `${where}, comptoir n° ${i + 1}`;
+      // Un comptoir s'écrit par le nom de son mur, ou en détail : { "wall": …, "glass": true }.
+      const detailed = typeof counter === 'object' && counter !== null;
+      const wall: unknown = detailed ? counter.wall : counter;
+      if (!WALLS.includes(wall as WallId)) {
+        error(spot, `mur inconnu : "${wall}" (north, south, east ou west)`);
+        continue;
+      }
+      if (counterWalls.has(wall)) error(spot, `le mur ${wall} a déjà son comptoir`);
+      counterWalls.add(wall);
+      if (detailed && counter.glass !== undefined && typeof counter.glass !== 'boolean') error(spot, 'vitre : indiquez true ou false dans "glass"');
+    }
     const round = rotundaShape(room);
     if (round && round.radius < 3) error(where, 'salle trop petite pour une rotonde (rayon minimal : 3 m)');
     if (room.music !== undefined) {
@@ -180,6 +195,15 @@ function check(museum: MuseumConfig, style: Style, error: Report, warning: Repor
       const top = round ? round.wallHeight : h;
       if (!(y > 0.2 && y < top - 0.1)) error(spot, 'placé hors du mur, en hauteur');
       if (lettering.color !== undefined && !isColor(lettering.color)) error(spot, `couleur invalide : "${lettering.color}" (attendu : "#rrggbb")`);
+      if (lettering.counter !== undefined && typeof lettering.counter !== 'boolean') error(spot, 'vitre : indiquez true ou false dans "counter"');
+      else if (lettering.counter) {
+        const plan = glassCounter(room, lettering.wall, style.wallThickness);
+        if (!plan) error(spot, NO_GLASS.replace('posée', 'posé'));
+        else {
+          if (!(Math.abs(lettering.offset ?? NaN) <= plan.length / 2 - 0.05)) error(spot, 'déborde de la vitre du comptoir');
+          if (!(y - line / 2 >= GLASS_BAND.bottom && y + line / 2 <= GLASS_BAND.top)) error(spot, `déborde de la vitre en hauteur : ${GLASS_BAND.text}`);
+        }
+      }
     }
     if (room.ceiling !== undefined && !CEILINGS.includes(room.ceiling?.type)) error(where, `plafond inconnu : "${room.ceiling?.type}"`);
     if (room.ceiling?.type === 'skylight') {
@@ -444,6 +468,33 @@ function soffitFor(room: RoomConfig, decor: Decor, wallThickness: number) {
   return soffitOf(room, clearHeight(room, decor), wallThickness);
 }
 
+/** Plan du comptoir vitré qui longe ce mur, ou null s'il n'y en a pas : la vitre de ses guichets reçoit documents et lettres. */
+function glassCounter(room: RoomConfig, wall: WallId | undefined, wallThickness: number) {
+  const glazed = (Array.isArray(room.counters) ? room.counters : []).some((c) => typeof c === 'object' && c !== null && c.wall === wall && c.glass === true);
+  return glazed && wall ? counterPlan(room, wall, wallThickness) : null;
+}
+
+const NO_GLASS = 'posée sur la vitre d\'un guichet, mais aucun comptoir vitré ne longe ce mur (dans "counters" : { "wall": …, "glass": true })';
+/** Hauteurs utiles de la vitre d'un guichet : au-dessus de la parclose du plateau, sous la lisse. */
+const GLASS_BAND = (() => {
+  const bottom = COUNTER.height + 0.03;
+  const top = COUNTER.rail - 0.03;
+  const m = (x: number) => x.toFixed(2).replace('.', ',');
+  return { bottom, top, text: `elle va de ${m(bottom)} m à ${m(top)} m du sol` };
+})();
+
+/** Document posé sur la vitre d'un guichet : il lui faut un comptoir vitré le long de son mur, et il tient dans une vitre. */
+function checkOnGlass(art: Extract<ArtworkConfig, { type: 'painting' }>, room: RoomConfig, wallThickness: number, where: string, error: Report, warning: Report) {
+  const plan = glassCounter(room, art.wall, wallThickness);
+  if (!plan) return error(where, NO_GLASS);
+  const [left, right] = [art.offset - art.width / 2, art.offset + art.width / 2];
+  if (left < -plan.length / 2 + 0.02 || right > plan.length / 2 - 0.02) error(where, 'dépasse de la vitre du comptoir');
+  const centerY = art.y ?? ART_CENTER_Y;
+  if (centerY - art.height / 2 < GLASS_BAND.bottom || centerY + art.height / 2 > GLASS_BAND.top) error(where, `dépasse de la vitre en hauteur : ${GLASS_BAND.text}`);
+  if (plan.posts.some((x) => x > left - 0.03 && x < right + 0.03)) warning(where, 'à cheval sur un montant de laiton : décalez-la pour qu\'elle tienne dans une seule vitre');
+  if (art.frame !== undefined || art.mat !== undefined || art.turn !== undefined) warning(where, 'sur la vitre d\'un guichet, une œuvre n\'a ni cadre, ni passe-partout, ni angle : "frame", "mat" et "turn" ne servent pas');
+}
+
 function checkPainting(
   art: Extract<ArtworkConfig, { type: 'painting' }>,
   room: RoomConfig,
@@ -478,6 +529,8 @@ function checkPainting(
   }
   // Un objet sans cadre peut descendre presque jusqu'au sol, comme une porte ; un tableau, non.
   if (centerY - art.height / 2 - margin < (art.frameless ? 0.03 : 0.2)) error(where, 'trop haute : elle toucherait le sol');
+  if (art.counter !== undefined && typeof art.counter !== 'boolean') error(where, 'vitre : indiquez true ou false dans "counter"');
+  else if (art.counter) checkOnGlass(art, room, layout.wallThickness, where, error, warning);
 
   const image = art.image as { src?: unknown; generator?: unknown } | undefined;
   if (typeof image?.src === 'string') {
@@ -533,14 +586,22 @@ function checkSculpture(
   }
 }
 
-/** Deux tableaux qui se recouvrent sur un même mur : gênant, mais pas bloquant. */
+/**
+ * Deux tableaux qui se recouvrent sur un même mur : gênant, mais pas bloquant. Sur un mur, deux œuvres se gênent
+ * dès qu'elles se recouvrent en largeur. La vitre d'un comptoir est à part : ses documents, qui peuvent s'y ranger
+ * les uns au-dessus des autres, ne se gênent que s'ils se recouvrent en largeur et en hauteur.
+ */
 function checkOverlaps(room: RoomConfig, decor: Decor, warning: Report) {
   for (const wall of WALLS) {
-    const hung = room.artworks.filter((a) => a.type === 'painting' && !a.rotunda && a.wall === wall) as Extract<ArtworkConfig, { type: 'painting' }>[];
-    for (let i = 0; i < hung.length; i++) {
-      for (let j = i + 1; j < hung.length; j++) {
-        const gap = Math.abs(hung[i].offset - hung[j].offset) - framedHalfWidth(hung[i], decor) - framedHalfWidth(hung[j], decor);
-        if (gap < 0) warning(`Œuvre "${hung[i].id}"`, `recouvre l'œuvre "${hung[j].id}" sur le mur ${wall}`);
+    const onWall = room.artworks.filter((a) => a.type === 'painting' && !a.rotunda && a.wall === wall) as Extract<ArtworkConfig, { type: 'painting' }>[];
+    for (const glass of [false, true]) {
+      const hung = onWall.filter((a) => (a.counter === true) === glass);
+      for (let i = 0; i < hung.length; i++) {
+        for (let j = i + 1; j < hung.length; j++) {
+          const gap = Math.abs(hung[i].offset - hung[j].offset) - framedHalfWidth(hung[i], decor) - framedHalfWidth(hung[j], decor);
+          const rise = Math.abs((hung[i].y ?? ART_CENTER_Y) - (hung[j].y ?? ART_CENTER_Y)) - (hung[i].height + hung[j].height) / 2;
+          if (gap < 0 && (!glass || rise < 0)) warning(`Œuvre "${hung[i].id}"`, `recouvre l'œuvre "${hung[j].id}" ${glass ? 'sur la vitre du comptoir' : 'sur le mur'} ${wall}`);
+        }
       }
     }
   }

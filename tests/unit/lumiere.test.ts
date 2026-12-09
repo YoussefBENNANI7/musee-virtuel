@@ -171,6 +171,20 @@ describe('atlas de lumière', () => {
     expect(roomContext(room, decor, 'contemporary')).not.toBe(before);
   });
 
+  it('la vitre d’un comptoir et les documents posés dessus laissent la lumière de la salle valable', () => {
+    const decor = { preset: 'argile-claire', ...DECORS['argile-claire'].settings } as never;
+    const room = fixture().rooms.find((r) => r.id === 'cabinet')!;
+    room.counters = ['north'];
+    const before = roomContext(room, decor, 'contemporary');
+    room.counters = [{ wall: 'north', glass: true }];
+    const painting = room.artworks.find((a) => a.type === 'painting')!;
+    room.artworks.push({ ...painting, id: 'recu', offset: -1, width: 0.2, height: 0.15, y: 1.6, counter: true } as never);
+    expect(roomContext(room, decor, 'contemporary')).toBe(before);
+    // Un comptoir le long d'un autre mur, lui, change la lumière.
+    room.counters = [{ wall: 'south', glass: true }];
+    expect(roomContext(room, decor, 'contemporary')).not.toBe(before);
+  });
+
   it('un faux plafond change le contexte de sa salle ; sans lui, rien ne change', () => {
     const decor = { preset: 'argile-claire', ...DECORS['argile-claire'].settings } as never;
     const room = fixture().rooms.find((r) => r.id === 'galerie')!;

@@ -3,6 +3,7 @@ import { DECORS, withDecorOverrides } from '../../src/engine/decors';
 import { resolveStyle, STYLES } from '../../src/engine/styles';
 import type { MuseumConfig, PaintingConfig } from '../../src/engine/types';
 import { validateMuseum } from '../../src/engine/validate';
+import { counterPlan } from '../../src/engine/furniture';
 import { classic, demo, fixture } from './helpers';
 
 const errorsOf = (museum: MuseumConfig, style = classic) =>
@@ -646,3 +647,71 @@ describe('dessous des cubes et coupole en couronnes', () => {
   });
 });
 
+
+describe('comptoir vitré : documents et lettres sur la vitre des guichets', () => {
+  /** Le cabinet du musée de test, longé au nord par un comptoir vitré, avec un document sur la vitre du deuxième guichet. */
+  function withGlass() {
+    const museum = fixture();
+    const room = museum.rooms.find((r) => r.id === 'cabinet')!;
+    room.counters = [{ wall: 'north', glass: true }];
+    const plan = counterPlan(room, 'north', classic.wallThickness);
+    const doc = { ...painting(museum, 'crepuscule-interieur'), id: 'recu', offset: plan.posts[1] + plan.bay / 2, width: 0.2, height: 0.15, y: 1.6, counter: true };
+    room.artworks.push(doc);
+    room.lettering = [{ wall: 'north', counter: true, offset: plan.posts[1] + plan.bay / 2, y: 2.05, height: 0.09, text: { fr: 'Guichet', en: 'Counter' } }];
+    return { museum, room, plan, doc: doc as PaintingConfig };
+  }
+
+  it('accepte un comptoir écrit par son mur ou en détail, et un document ou des lettres sur sa vitre', () => {
+    const { museum, room } = withGlass();
+    expect(errorsOf(museum)).toEqual([]);
+    // Les tableaux du mur, derrière le comptoir, ne sont pas « recouverts » par les documents de la vitre.
+    expect(warningsOf(museum)).toEqual([]);
+    room.counters = ['south', { wall: 'north', glass: true }];
+    expect(errorsOf(museum)).toEqual([]);
+  });
+
+  it('refuse un comptoir sur un mur inconnu, deux comptoirs sur un même mur, une vitre mal écrite', () => {
+    const { museum, room } = withGlass();
+    room.counters = ['nord' as never, { wall: 'north', glass: true }, 'north', { wall: 'east', glass: 'oui' as never }];
+    expect(errorsOf(museum)).toEqual([
+      'Salle "cabinet", comptoir n° 1 : mur inconnu : "nord" (north, south, east ou west)',
+      'Salle "cabinet", comptoir n° 3 : le mur north a déjà son comptoir',
+      'Salle "cabinet", comptoir n° 4 : vitre : indiquez true ou false dans "glass"',
+    ]);
+  });
+
+  it('sans vitre le long de son mur, un document ou des lettres ne peuvent s’y poser', () => {
+    const { museum, room } = withGlass();
+    room.counters = ['north'];
+    expect(errorsOf(museum)).toEqual([
+      'Salle "cabinet", lettrage n° 1 : posé sur la vitre d\'un guichet, mais aucun comptoir vitré ne longe ce mur (dans "counters" : { "wall": …, "glass": true })',
+      'Œuvre "recu" : posée sur la vitre d\'un guichet, mais aucun comptoir vitré ne longe ce mur (dans "counters" : { "wall": …, "glass": true })',
+    ]);
+  });
+
+  it('un document tient dans la vitre, entre le plateau et la lisse, sans chevaucher un montant', () => {
+    const { museum, room, plan, doc } = withGlass();
+    doc.y = 1.1;
+    expect(errorsOf(museum)).toEqual(['Œuvre "recu" : dépasse de la vitre en hauteur : elle va de 1,05 m à 2,22 m du sol']);
+    doc.y = 1.6;
+    doc.offset = plan.length / 2;
+    expect(errorsOf(museum)).toContain('Œuvre "recu" : dépasse de la vitre du comptoir');
+    doc.offset = plan.posts[2];
+    expect(errorsOf(museum)).toEqual([]);
+    expect(warningsOf(museum)).toEqual(['Œuvre "recu" : à cheval sur un montant de laiton : décalez-la pour qu\'elle tienne dans une seule vitre']);
+    doc.offset = plan.posts[1] + plan.bay / 2;
+    doc.frame = 'gilt';
+    expect(warningsOf(museum)).toEqual(['Œuvre "recu" : sur la vitre d\'un guichet, une œuvre n\'a ni cadre, ni passe-partout, ni angle : "frame", "mat" et "turn" ne servent pas']);
+    room.lettering![0].y = 2.3;
+    expect(errorsOf(museum)).toEqual(['Salle "cabinet", lettrage n° 1 : déborde de la vitre en hauteur : elle va de 1,05 m à 2,22 m du sol']);
+  });
+
+  it('deux documents de la vitre ne se gênent que s’ils se recouvrent en largeur et en hauteur', () => {
+    const { museum, room, doc } = withGlass();
+    const above = { ...doc, id: 'recu-2', y: 1.85 };
+    room.artworks.push(above);
+    expect(warningsOf(museum)).toEqual([]);
+    above.y = 1.7;
+    expect(warningsOf(museum)).toEqual(['Œuvre "recu" : recouvre l\'œuvre "recu-2" sur la vitre du comptoir north']);
+  });
+});

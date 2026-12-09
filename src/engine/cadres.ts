@@ -415,14 +415,14 @@ export const GILT = 'dore-classique';
 /** Vrai si ce nom désigne un cadre : « gilt », ou un modèle. */
 export const isFrameId = (value: unknown): value is string => value === 'gilt' || (typeof value === 'string' && Object.hasOwn(FRAMES, value));
 
-type Framed = Pick<PaintingConfig, 'frame' | 'mat' | 'frameless' | 'width' | 'height'>;
+type Framed = Pick<PaintingConfig, 'frame' | 'mat' | 'frameless' | 'counter' | 'width' | 'height'>;
 
 /**
  * Modèle du cadre d'un tableau : celui que l'œuvre demande, sinon celui de sa salle (selon qu'elle est
- * sous passe-partout ou non). Un objet accroché sans cadre n'en a pas.
+ * sous passe-partout ou non). Un objet accroché sans cadre n'en a pas, ni un document posé sur la vitre d'un guichet.
  */
-export function frameModel(art: Pick<Framed, 'frame' | 'mat' | 'frameless'>, frames: DecorFrames): FrameStyle | null {
-  if (art.frameless) return null;
+export function frameModel(art: Pick<Framed, 'frame' | 'mat' | 'frameless' | 'counter'>, frames: DecorFrames): FrameStyle | null {
+  if (art.frameless || art.counter) return null;
   const own = art.frame === 'gilt' ? GILT : art.frame;
   if (own && Object.hasOwn(FRAMES, own)) return FRAMES[own];
   return FRAMES[art.mat ? frames.mat : frames.plain] ?? FRAMES['caisse-noire'];

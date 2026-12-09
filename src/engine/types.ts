@@ -127,6 +127,12 @@ export interface PaintingConfig extends ArtworkBase {
    * `wall` et `offset` ne servent alors plus.
    */
   rotunda?: { angle: number };
+  /**
+   * Vrai pour un document posé contre la vitre d'un guichet, face à la salle : il faut un comptoir vitré
+   * le long de son mur (`counters`). `offset` et `y` le placent sur la vitre, entre le plateau du comptoir
+   * et sa lisse. Il se montre comme une feuille, sans cadre ni projecteur ; son cartel vient dessous.
+   */
+  counter?: boolean;
 }
 
 /** Un détail à regarder de près dans un tableau. */
@@ -329,6 +335,19 @@ export interface VitrineConfig {
 }
 
 /**
+ * Comptoir de banque à guichets, le long d'un mur. Écrire seulement le nom du mur ("west") revient à
+ * `{ "wall": "west" }` : un comptoir aux guichets ouverts.
+ */
+export interface CounterConfig {
+  wall: WallId;
+  /**
+   * Vrai pour fermer chaque guichet d'une vitre, du plateau jusqu'à la lisse. Des documents (`counter` d'un
+   * tableau) et des lettres (`counter` d'un lettrage) peuvent alors y être posés, face à la salle.
+   */
+  glass?: boolean;
+}
+
+/**
  * Zone marquée au sol : un rectangle de couleur bordé d'un filet, comme un tapis ou une incrustation.
  * Elle réunit plusieurs objets en un îlot ; le visiteur marche dessus librement.
  */
@@ -365,6 +384,8 @@ export interface LetteringConfig {
   width?: number;
   /** Couleur des lettres. Par défaut : sombre dans une salle claire, claire dans une salle sombre. */
   color?: string;
+  /** Vrai pour des lettres posées sur la vitre des guichets d'un comptoir vitré, le long de ce mur, comme une dorure sur verre. */
+  counter?: boolean;
 }
 
 /** Couleurs d'une salle. Celles qui manquent sont celles du style du musée. */
@@ -448,8 +469,11 @@ export interface RoomConfig {
   fountain?: { position: [number, number] };
   /** Lanternes de laiton suspendues. Position de chacune depuis le centre de la salle : [x, z]. */
   lanterns?: [number, number][];
-  /** Murs longés par un comptoir de banque à guichets : bois, plateau de pierre, montants et lisse de laiton. */
-  counters?: WallId[];
+  /**
+   * Murs longés par un comptoir de banque à guichets : bois, plateau de pierre, montants et lisse de laiton.
+   * Pour chacun, le nom du mur, ou un comptoir détaillé (voir CounterConfig), par exemple vitré.
+   */
+  counters?: (WallId | CounterConfig)[];
   /** Cubes suspendus au plafond, dont les faces portent des photographies. */
   /** Cubes suspendus : leurs photographies sur les côtés, et, facultative, une image sous chacun (`bottom`), vue d'en bas. */
   cubes?: { position: [number, number]; images: string[]; bottom?: string };

@@ -198,14 +198,18 @@ export function roomContext(room: RoomConfig, decor: Decor, style: string): stri
   // Les réglages plus récents (rotonde, vitrines, comptoirs, cubes) ne comptent que s'ils sont là :
   // l'empreinte des salles qui n'en ont pas ne change pas, et leur lumière reste valable.
   const when = <T>(value: T | undefined) => (value === undefined ? [] : [value]);
-  const artworks = room.artworks.map((a) =>
+  // Un document posé sur la vitre d'un guichet est trop mince pour changer la lumière : il ne compte pas, et en
+  // ajouter n'oblige pas à la recalculer.
+  const artworks = room.artworks.filter((a) => !(a.type === 'painting' && a.counter)).map((a) =>
     a.type === 'painting'
       ? [a.id, a.wall, a.offset, a.width, a.height, a.y ?? null, a.frame ?? null, a.frameless ?? null, ...when(a.rotunda)]
       : [a.id, a.position, a.plinth, a.height, a.turn ?? null, 'src' in a.model ? a.model.src : a.model, ...when(a.vitrine)],
   );
   // Le titre d'une vitrine n'éclaire rien : le changer ne demande pas de recalculer la lumière.
   const vitrines = room.vitrines?.map(({ title, ...vitrine }) => vitrine);
-  const extras = { counters: room.counters, cubes: room.cubes, rotunda: room.rotunda, vitrines, soffit: room.soffit, flyingPages: room.flyingPages };
+  // Un comptoir compte par son mur : la vitre de ses guichets laisse passer la lumière.
+  const counters = room.counters?.map((c) => (typeof c === 'string' ? c : c.wall));
+  const extras = { counters, cubes: room.cubes, rotunda: room.rotunda, vitrines, soffit: room.soffit, flyingPages: room.flyingPages };
   const more = Object.values(extras).some((v) => v !== undefined) ? [extras] : [];
   return JSON.stringify([style, decor, artworks, room.benches ?? [], room.fountain ?? null, room.lanterns ?? [], ...more]);
 }
@@ -541,7 +545,7 @@ export function exportBakeScene(
 
   group.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !o.visible || o.userData.lanterne || o.userData.spotEncastre) return;
+    if (!mesh.isMesh || !o.visible || o.userData.lanterne || o.userData.spotEncastre || o.userData.surVitre) return;
     box.setFromObject(mesh).getCenter(centre);
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     materials.forEach((material, slot) => {

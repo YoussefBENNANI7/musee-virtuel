@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { clickArtwork, openMuseum, panel } from './helpers';
+import { clickArtwork, openMuseum, panel, position } from './helpers';
 
 const fixture = () => JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/museum.json', import.meta.url)), 'utf8'));
 
@@ -223,5 +223,56 @@ test('des pages qui s’envolent au-dessus d’un point de la salle, imprimées 
   const result = await count();
   expect(result).toMatchObject({ sheets: 6 });
   expect((result as { lowest: number }).lowest).toBeGreaterThan(2);
+  expect(errors).toEqual([]);
+});
+
+/** Le musée de test, dont le cabinet est longé au nord par un comptoir vitré : « Portée » y est posée sur une vitre, sous un titre doré. */
+function glazed() {
+  const museum = fixture();
+  const cabinet = museum.rooms.find((r: any) => r.id === 'cabinet');
+  cabinet.counters = [{ wall: 'north', glass: true }];
+  const galerie = museum.rooms.find((r: any) => r.id === 'galerie');
+  const portee = galerie.artworks.find((a: any) => a.id === 'portee');
+  galerie.artworks = galerie.artworks.filter((a: any) => a !== portee);
+  // Au centre du deuxième guichet, à la taille d'un document.
+  const k = 0.32 / portee.width;
+  Object.assign(portee, { wall: 'north', offset: -1.1, y: 1.6, width: 0.32, height: Math.round(portee.height * k * 1000) / 1000, counter: true });
+  cabinet.artworks.push(portee);
+  cabinet.lettering = [{ wall: 'north', counter: true, offset: -1.1, y: 2.05, height: 0.08, color: '#b9944a', text: { fr: 'Au guichet', en: 'At the counter' } }];
+  return museum;
+}
+
+test('un comptoir vitré : un document posé sur la vitre d’un guichet, sous un titre doré, s’ouvre et s’agrandit', async ({ page }) => {
+  const errors = await openMuseum(page, { museum: glazed() });
+  await expect(page.locator('#config-errors')).toBeHidden();
+  const scene = await page.evaluate(() => {
+    const m = (window as any).__museum;
+    let panes = 0;
+    const letters: { order: number; z: number }[] = [];
+    m.world.group.traverse((o: any) => {
+      if (o.name === 'vitre-de-guichet') panes++;
+      if (o.name === 'lettrage' && o.parent.position.z > 0.1) letters.push({ order: o.renderOrder, z: o.parent.position.z });
+    });
+    const doc = m.world.artworks.find((a: any) => a.config.id === 'portee');
+    const wall = m.world.artworks.find((a: any) => a.config.id === 'crepuscule-interieur');
+    return { panes, letters, gap: doc.center.z - wall.center.z, wallZ: wall.center.z, card: doc.label.position.toArray(), cardScale: doc.label.scale.x, wallCard: wall.label.visible };
+  });
+  // Une vitre par guichet ; le titre est posé dessus, dessiné après le verre.
+  expect(scene.panes).toBe(4);
+  expect(scene.letters).toEqual([{ order: 1, z: expect.closeTo(0.495, 3) }]);
+  // Le document est posé devant la vitre, à une cinquantaine de centimètres du mur ; son cartel, réduit, vient dessous.
+  expect(scene.gap).toBeCloseTo(0.495, 2);
+  expect(scene.card[0]).toBe(0);
+  expect(scene.card[1]).toBeLessThan(-0.1);
+  expect(scene.cardScale).toBeCloseTo(0.6, 5);
+  // Le cartel d'un tableau du mur, qui tomberait derrière le comptoir, n'est pas posé.
+  expect(scene.wallCard).toBe(false);
+
+  // Un clic l'ouvre : sa fiche, puis son agrandissement. Le visiteur reste devant le comptoir.
+  await clickArtwork(page, 'portee', 1.2);
+  await expect(panel(page)).toBeVisible();
+  expect((await position(page)).z - scene.wallZ).toBeGreaterThan(0.85);
+  await page.locator('#p-zoom').click();
+  await expect(page.locator('#zoom')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { objectLight, type Decor } from './decors';
 import { blobTexture, poolTexture as blobTextureLight } from './textures';
 import { wallFrame } from './layout';
-import type { BenchConfig, RoomConfig, WallId, ZoneConfig } from './types';
+import type { BenchConfig, CounterConfig, RoomConfig, WallId, ZoneConfig } from './types';
 
 export const BENCH = { length: 1.8, width: 0.46, height: 0.44 };
 
@@ -98,11 +98,32 @@ export const LANTERN_COLOR = '#ffc880';
 export const COUNTER = { depth: 0.55, height: 1.02, rail: 2.25, inset: 0.6 };
 
 /**
- * Comptoir à guichets le long d'un mur : un meuble de bois à panneaux, un plateau de pierre sombre,
- * et des montants de laiton réunis par une lisse, qui découpent le mur en guichets.
+ * Vitre des guichets : son plan, celui des montants de laiton, à `plane` mètres du mur, et son épaisseur.
+ * Un document ou des lettres posés sur la vitre le sont juste devant le verre, à `face` mètres du mur.
+ */
+export const COUNTER_GLASS = { plane: COUNTER.depth - 0.06, thickness: 0.006, face: COUNTER.depth - 0.06 + 0.005 };
+
+/** Les comptoirs d'une salle, chacun sous sa forme détaillée : un nom de mur seul donne un comptoir sans vitre. */
+export const countersOf = (room: Pick<RoomConfig, 'counters'>): CounterConfig[] => (room.counters ?? []).map((c) => (typeof c === 'string' ? { wall: c } : c));
+
+/**
+ * Plan d'un comptoir le long de son mur : sa longueur, le nombre et la largeur de ses guichets (un tous les deux
+ * mètres environ), et la place de chaque montant de laiton depuis le milieu du mur, de gauche à droite quand on lui fait face.
  * `wallThickness` : épaisseur des murs du musée.
  */
-export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallThickness: number): THREE.Group {
+export function counterPlan(room: RoomConfig, wall: WallId, wallThickness: number) {
+  const length = wallFrame(room, wall, wallThickness / 2).length - COUNTER.inset * 2;
+  const bays = Math.max(1, Math.round(length / 2));
+  const bay = length / bays;
+  return { length, bays, bay, posts: Array.from({ length: bays + 1 }, (_, i) => -length / 2 + bay * i) };
+}
+
+/**
+ * Comptoir à guichets le long d'un mur : un meuble de bois à panneaux, un plateau de pierre sombre,
+ * et des montants de laiton réunis par une lisse, qui découpent le mur en guichets.
+ * `wallThickness` : épaisseur des murs du musée. `glass` : matière de la vitre qui ferme chaque guichet, s'il en a une.
+ */
+export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallThickness: number, glass?: THREE.Material): THREE.Group {
   const frame = wallFrame(room, wall, wallThickness / 2);
   const group = new THREE.Group();
   group.position.copy(frame.center);
@@ -112,7 +133,7 @@ export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallT
   const dark = new THREE.MeshStandardMaterial({ color: lit(decor.colors.wood, 0.6), roughness: 0.7 });
   const stone = new THREE.MeshStandardMaterial({ color: lit('#2a2622'), roughness: 0.3 });
   const brass = new THREE.MeshStandardMaterial({ color: lit('#b9944a', 1.1), metalness: 0.8, roughness: 0.38 });
-  const length = frame.length - COUNTER.inset * 2;
+  const { length, bays, bay, posts } = counterPlan(room, wall, wallThickness);
   const { depth, height, rail } = COUNTER;
   const body = new THREE.Mesh(new THREE.BoxGeometry(length, height - 0.04, depth), wood);
   body.position.set(0, (height - 0.04) / 2, depth / 2);
@@ -122,8 +143,6 @@ export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallT
   plinth.position.set(0, 0.05, depth / 2);
   group.add(body, top, plinth);
   // Un guichet tous les deux mètres environ : panneau mouluré en façade, montant de laiton entre deux guichets.
-  const bays = Math.max(1, Math.round(length / 2));
-  const bay = length / bays;
   for (let i = 0; i < bays; i++) {
     const x = -length / 2 + bay * (i + 0.5);
     const panel = new THREE.Mesh(new THREE.BoxGeometry(bay - 0.22, height - 0.36, 0.02), dark);
@@ -132,14 +151,28 @@ export function buildCounter(wall: WallId, room: RoomConfig, decor: Decor, wallT
     inlay.position.set(x, height / 2 + 0.02, depth + 0.02);
     group.add(panel, inlay);
   }
-  for (let i = 0; i <= bays; i++) {
+  for (const x of posts) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, rail - height, 0.035), brass);
-    post.position.set(-length / 2 + bay * i, (rail + height) / 2, depth - 0.06);
+    post.position.set(x, (rail + height) / 2, COUNTER_GLASS.plane);
     group.add(post);
   }
   const lisse = new THREE.Mesh(new THREE.BoxGeometry(length + 0.035, 0.035, 0.035), brass);
-  lisse.position.set(0, rail, depth - 0.06);
+  lisse.position.set(0, rail, COUNTER_GLASS.plane);
   group.add(lisse);
+  if (glass) {
+    // Une vitre par guichet, du plateau jusque sous la lisse, entre deux montants ; une parclose de laiton la tient
+    // sur le plateau. Le verre laisse passer la lumière : il ne compte pas dans la lumière précalculée.
+    const pane = rail - 0.0175 - height;
+    for (let i = 0; i < bays; i++) {
+      const x = -length / 2 + bay * (i + 0.5);
+      const sheet = new THREE.Mesh(new THREE.BoxGeometry(bay - 0.035, pane, COUNTER_GLASS.thickness), glass);
+      sheet.name = 'vitre-de-guichet';
+      sheet.position.set(x, height + pane / 2, COUNTER_GLASS.plane);
+      const bead = new THREE.Mesh(new THREE.BoxGeometry(bay - 0.035, 0.022, 0.018), brass);
+      bead.position.set(x, height + 0.011, COUNTER_GLASS.plane);
+      group.add(sheet, bead);
+    }
+  }
   group.traverse((node) => {
     node.raycast = () => {};
   });

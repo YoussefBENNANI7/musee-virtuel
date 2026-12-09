@@ -20,7 +20,7 @@ export const HANGING = {
   minGap: 0.3,
 };
 
-type Framed = Pick<PaintingConfig, 'mat' | 'frameless' | 'frame' | 'width' | 'height'>;
+type Framed = Pick<PaintingConfig, 'mat' | 'frameless' | 'counter' | 'frame' | 'width' | 'height'>;
 
 /** Largeur prise autour de l'œuvre par son passe-partout et son cadre. */
 export const frameMargin = (art: Framed, decor: Decor): number => marginOf(art, decor.frames);
@@ -118,7 +118,8 @@ export function hangingHeight(art: PaintingConfig, room: RoomConfig, decor: Deco
   return Math.round(Math.min(top, Math.max(bottom, ART_CENTER_Y)) * 1000) / 1000;
 }
 
-const paintingsOn = (room: RoomConfig, wall: WallId) => room.artworks.filter((a): a is PaintingConfig => a.type === 'painting' && a.wall === wall);
+/** Œuvres accrochées à un mur. Un document posé sur la vitre d'un guichet n'y prend pas de place, et garde la sienne. */
+const paintingsOn = (room: RoomConfig, wall: WallId) => room.artworks.filter((a): a is PaintingConfig => a.type === 'painting' && a.wall === wall && !a.counter);
 
 /**
  * Raccroche toute une salle : chaque mur garde ses œuvres, dans leur ordre, et les répartit.

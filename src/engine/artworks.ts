@@ -2,7 +2,7 @@ import { glassMaterial } from './vitrines';
 import * as THREE from 'three';
 import { buildMat, buildMoulding, frameModel, frameScale, MAT_THICKNESS, shadowStrip, type FrameStyle } from './cadres';
 import { clearHeight, objectLight, type Decor } from './decors';
-import { groundShadow } from './furniture';
+import { COUNTER, groundShadow } from './furniture';
 import { ART_CENTER_Y, type WallFrame } from './layout';
 import { LECTERN, lecternPlace, lecternWedge, type LecternSight } from './pupitre';
 import type { RoomLight } from './lighting';
@@ -62,8 +62,11 @@ export function litColor(color: string, decor: Decor): THREE.Color {
   return new THREE.Color(color).multiplyScalar(objectLight(decor)).multiply(new THREE.Color(decor.light.tint));
 }
 
-const LABEL_W = 0.3;
-const LABEL_H = 0.15;
+/** Taille d'un cartel, en mètres. */
+export const LABEL_W = 0.3;
+export const LABEL_H = 0.15;
+/** Sur la vitre d'un guichet, près de documents de quelques centimètres, le cartel est réduit d'autant. */
+const GLASS_LABEL = 0.6;
 /**
  * Socle d'un objet : à partir de `detailed` mètres de haut, il reçoit un pied en retrait de `inset`, haut de `toe`,
  * et un filet de `fillet` de haut, `filletDrop` sous son arête.
@@ -244,17 +247,22 @@ function spotFixture(offset: number, ceiling: number, fixtureMat: THREE.Material
   return fixture;
 }
 
-/** Accroche un tableau sur un mur, dans le repère de ce mur. */
+/**
+ * Accroche un tableau sur un mur, dans le repère de ce mur. Un document posé sur la vitre d'un guichet (`counter`)
+ * reçoit le repère de cette vitre : `holder` et `frame` sont alors ceux du mur, avancés jusqu'au verre.
+ */
 export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THREE.Group, frame: WallFrame, ctx: ArtworkContext): PlacedArtwork {
   const decor = ctx.decor(room.id);
+  // Un document sur la vitre d'un guichet est une simple feuille : ni cadre, ni épaisseur, ni projecteur.
+  const onGlass = cfg.counter === true;
   // Un objet accroché tel quel (porte, tapis, panneau) n'a ni cadre ni passe-partout : seulement son épaisseur.
-  const bare = cfg.frameless === true;
+  const bare = cfg.frameless === true || onGlass;
   // Son cadre : une moulure en relief (voir cadres.ts), l'œuvre en retrait au fond de la feuillure.
   const moulded = bare ? null : (ctx.frameStyle?.(cfg) ?? frameModel(cfg, decor.frames));
   const scale = moulded ? frameScale(moulded, Math.max(cfg.width, cfg.height)) : 1;
   const fw = moulded ? moulded.width * scale : 0;
   // Hauteur de l'œuvre au-dessus du mur.
-  const depth = moulded ? moulded.rabbet * scale : (cfg.thickness ?? 0.03);
+  const depth = moulded ? moulded.rabbet * scale : onGlass ? 0 : (cfg.thickness ?? 0.03);
   // Sous passe-partout, le carton va jusqu'au montant. Une caisse américaine n'en reçoit pas : la toile y flotte dans un vide.
   const mat = !moulded || moulded.family === 'caisse' ? 0 : (cfg.mat ?? 0);
   const gap = moulded?.gap ?? 0;
@@ -271,7 +279,7 @@ export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THRE
 
   // Sous une verrière, la lumière du jour suffit. Ailleurs, chaque œuvre a son projecteur :
   // son faisceau est peint sur le mur, ce qui coûte bien moins cher qu'une vraie lampe.
-  if (!ctx.light(room.id).daylight && decor.light.spots > 0) {
+  if (!onGlass && !ctx.light(room.id).daylight && decor.light.spots > 0) {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(cfg.width + mat * 2 + 1.7, cfg.height + mat * 2 + 1.9), poolMaterial(decor.colors.wall, decor.light.spots));
     pool.position.set(0, 0.15, 0.006);
     pool.raycast = noRaycast;
@@ -311,7 +319,7 @@ export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THRE
         art.add(shadow);
       }
     }
-  } else {
+  } else if (!onGlass) {
     // Sans cadre : l'objet lui-même, avec son épaisseur.
     const body = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, cfg.height, depth), new THREE.MeshStandardMaterial({ color: litColor('#2a2019', decor), roughness: 0.5 }));
     body.position.z = depth / 2;
@@ -330,6 +338,13 @@ export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THRE
   // Sous une œuvre qui descend bas, il serait illisible : il reste alors à sa droite.
   const below = -cfg.height / 2 - border - 0.035 - LABEL_H / 2;
   if (cfg.rotunda && room.rotunda?.labelsBelow && centerY + below - LABEL_H / 2 >= 0.95) card.position.set(0, below, 0.012);
+  // Sur la vitre d'un guichet, les documents se suivent de près : leur cartel, plus petit, vient sous chacun d'eux,
+  // s'il reste au-dessus du plateau.
+  const under = -cfg.height / 2 - 0.03 - (LABEL_H * GLASS_LABEL) / 2;
+  if (onGlass && centerY + under - (LABEL_H * GLASS_LABEL) / 2 >= COUNTER.height + 0.03) {
+    card.scale.setScalar(GLASS_LABEL);
+    card.position.set(0, under, 0.004);
+  }
   // Un totem épais se passe de cartel : ses voisins le cacheraient.
   card.visible = !(bare && depth > 0.1);
   art.add(canvas, card);
@@ -359,6 +374,12 @@ export function hangPainting(cfg: PaintingConfig, room: RoomConfig, holder: THRE
     surface.map = artworkTexture(cfg.image, cfg.width / cfg.height, ctx.base, ctx.quality);
   }
   art.userData.artwork = placed;
+  // Une feuille posée sur la vitre est trop mince pour peser sur la lumière de la salle : son calcul l'ignore.
+  if (onGlass) {
+    art.traverse((o) => {
+      o.userData.surVitre = true;
+    });
+  }
   return placed;
 }
 

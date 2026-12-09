@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { fixtureMaterial, hangPainting, placeSculpture, TRACK_DISTANCE, type ArtworkContext, type PlacedArtwork } from './artworks';
+import { LABEL_H, LABEL_W, fixtureMaterial, hangPainting, placeSculpture, TRACK_DISTANCE, type ArtworkContext, type PlacedArtwork } from './artworks';
 import { FRAMES } from './cadres';
 import { buildBuilding } from './building';
 import { clearHeight, resolveDecor, type Decor } from './decors';
 import { buildFlyingPages } from './pages';
-import { COUNTER, benchFootprint, buildBench, buildCounter, buildLantern, buildPhotoCubes, buildZone, lanternHeight } from './furniture';
+import { COUNTER, COUNTER_GLASS, benchFootprint, buildBench, buildCounter, buildLantern, buildPhotoCubes, buildZone, counterPlan, countersOf, lanternHeight } from './furniture';
 import { FOUNTAIN_RADIUS, buildFountain, type Fountain } from './fontaine';
 import { bendLettering, buildLettering, drawLettering, letteringColor } from './lettrage';
-import { EYE_HEIGHT, WALLS, buildLayout, inside, roomRect, wallFrame, type Layout } from './layout';
+import { ART_CENTER_Y, EYE_HEIGHT, WALLS, buildLayout, inside, roomRect, wallFrame, type Layout } from './layout';
 import type { Quality } from './quality';
 import type { Style } from './styles';
 import { FRIEZE_INSET, buildRotunda, rotundaFrame, wallNiche } from './rotonde';
 import { labelTexture } from './textures';
 import { lecternSight, lecternTexture } from './pupitre';
 import { loc, tr, type LetteringConfig, type MuseumConfig, type RoomConfig } from './types';
-import { VITRINE, VITRINE_RADIUS, VITRINE_TITLE, buildVitrine, placeCoin } from './vitrines';
+import { VITRINE, VITRINE_RADIUS, VITRINE_TITLE, buildVitrine, glassMaterial, placeCoin } from './vitrines';
 
 export type { PlacedArtwork } from './artworks';
 
@@ -94,15 +94,35 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
     const decor = decors.get(room.id)!;
     for (const wall of WALLS) {
       const { holder, frame } = building.wall(room.id, wall);
+      // Vitre des guichets d'un comptoir le long de ce mur : documents et lettres s'y posent, juste devant le verre.
+      const glass = new THREE.Group();
+      glass.position.z = COUNTER_GLASS.face;
+      const glassFrame = { ...frame, center: frame.center.clone().addScaledVector(frame.normal, COUNTER_GLASS.face) };
       for (const cfg of room.lettering ?? []) {
-        if (cfg.wall === wall && cfg.angle === undefined) letterings.push({ cfg, mesh: buildLettering(cfg, holder), color: letteringColor(cfg, decor) });
+        if (cfg.wall !== wall || cfg.angle !== undefined) continue;
+        const mesh = buildLettering(cfg, cfg.counter ? glass : holder);
+        // Sur la vitre, les lettres se dessinent après le verre : il ne les voile pas.
+        if (cfg.counter) mesh.renderOrder = 1;
+        letterings.push({ cfg, mesh, color: letteringColor(cfg, decor) });
       }
       const hung = room.artworks.filter((cfg) => cfg.type === 'painting' && !cfg.rotunda && cfg.wall === wall);
+      const counter = countersOf(room).some((c) => c.wall === wall) ? counterPlan(room, wall, style.wallThickness) : null;
       for (const cfg of hung) {
-        if (cfg.type === 'painting') artworks.push(hangPainting(cfg, room, holder, frame, ctx));
+        if (cfg.type !== 'painting') continue;
+        const placed = cfg.counter ? hangPainting(cfg, room, glass, glassFrame, ctx) : hangPainting(cfg, room, holder, frame, ctx);
+        artworks.push(placed);
+        // Le cartel d'une œuvre du mur qui tomberait derrière le comptoir, à hauteur des guichets, y serait illisible :
+        // il n'est pas posé. La fiche de l'œuvre s'ouvre toujours d'un clic.
+        const card = placed.label;
+        const along = cfg.offset + card.position.x;
+        if (counter && !cfg.counter && Math.abs(along) < counter.length / 2 + LABEL_W / 2 && (cfg.y ?? ART_CENTER_Y) + card.position.y - LABEL_H / 2 < COUNTER.rail + 0.05) {
+          card.visible = false;
+          card.raycast = () => {};
+        }
       }
-      // Rail des projecteurs, au plafond, le long des murs qui portent des œuvres.
-      if (hung.length && !building.light(room.id).daylight && decor.light.spots > 0) {
+      if (glass.children.length) holder.add(glass);
+      // Rail des projecteurs, au plafond, le long des murs qui portent des œuvres (celles de la vitre n'en ont pas besoin).
+      if (hung.some((cfg) => cfg.type === 'painting' && !cfg.counter) && !building.light(room.id).daylight && decor.light.spots > 0) {
         // Sa longueur le fait rejoindre exactement les rails des murs voisins, dans les angles.
         const rail = new THREE.Mesh(new THREE.BoxGeometry(frame.length - TRACK_DISTANCE * 2 + 0.025, 0.02, 0.025), fixtureMaterial(decor));
         rail.position.set(0, clearHeight(room, decor) - 0.01, TRACK_DISTANCE);
@@ -124,8 +144,8 @@ export function buildWorld(museum: MuseumConfig, options: WorldOptions): World {
       const fz = room.position[1] + room.fountain.position[1];
       blocked.push((x, z) => Math.hypot(x - fx, z - fz) < FOUNTAIN_RADIUS + 0.3);
     }
-    for (const wall of room.counters ?? []) {
-      group.add(buildCounter(wall, room, decor, style.wallThickness));
+    for (const { wall, glass } of countersOf(room)) {
+      group.add(buildCounter(wall, room, decor, style.wallThickness, glass ? glassMaterial(options.env) : undefined));
       // Le visiteur reste devant le comptoir : une bande le long du mur lui est fermée.
       const frame = wallFrame(room, wall, style.wallThickness / 2);
       const rect = roomRect(room);

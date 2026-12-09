@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HANGING, distribute, framedWidth, hangingHeight, wallSpans } from '../../src/engine/accrochage';
+import { HANGING, distribute, framedWidth, hangRoom, hangingHeight, wallSpans } from '../../src/engine/accrochage';
 import { resolveDecor } from '../../src/engine/decors';
 import { buildLayout } from '../../src/engine/layout';
 import { PLANS } from '../../src/engine/plans';
@@ -67,6 +67,21 @@ describe('accrochage automatique', () => {
     expect(east).toHaveLength(2);
     expect(east[0].to).toBeCloseTo(-1.1 - HANGING.door, 5);
     expect(east[1].from).toBeCloseTo(1.1 + HANGING.door, 5);
+  });
+
+  it('raccrocher une salle laisse à leur place les documents posés sur la vitre d’un comptoir', () => {
+    const museum = createMuseum('Essai', 'une-salle');
+    const [room] = museum.rooms;
+    room.counters = [{ wall: 'north', glass: true }];
+    const wall = add(museum, 'tableau', 1, 0.7);
+    const doc = add(museum, 'recu', 0.2, 0.15);
+    Object.assign(doc, { wall: 'north', offset: -1.2, y: 1.6, counter: true });
+    room.artworks.push(wall, doc);
+    hangIn(museum, room, wall, 'north');
+    hangRoom(room, layoutOf(museum), resolveDecor(resolveStyle(museum), room));
+    // Le tableau est seul sur son mur : il vient au milieu ; le document garde sa place sur la vitre.
+    expect(wall.offset).toBe(0);
+    expect([doc.offset, doc.y]).toEqual([-1.2, 1.6]);
   });
 
   it('répartit les œuvres à intervalles égaux, bords compris', () => {
