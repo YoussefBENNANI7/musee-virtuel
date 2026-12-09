@@ -21,6 +21,62 @@ async function colour(page: import('@playwright/test').Page, x: number, y: numbe
   );
 }
 
+test('un point très vif reflété par le sol n’y laisse pas de carré lumineux, même avec les finitions', async ({ page }) => {
+  // L'image du reflet n'a pas de correction des tons : l'éclat d'une lumière sur une surface lisse peut y valoir
+  // des centaines de fois le blanc. Le flou du sol en faisait un carré quadrillé, que les finitions rendaient éclatant.
+  const errors = await openMuseum(page, { query: '&q=high&finitions=1' });
+  expect(await finitions(page)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__museum.reflections())).toBe(true);
+  // Un point de 2 cm, 3 m devant le visiteur et 50 cm au-dessus du sol ; on regarde vers le sol, où il se reflète.
+  const look = (pitch: number) => page.evaluate((pitch) => ((window as any).__museum.controls.pitch = pitch), pitch);
+  const place = () =>
+    page.evaluate(() => {
+      const m = (window as any).__museum;
+      m.camera.updateMatrixWorld();
+      const eye = m.camera.getWorldPosition(m.camera.position.clone());
+      const ahead = m.camera.getWorldDirection(m.camera.position.clone()).setY(0).normalize();
+      const point = eye.clone().addScaledVector(ahead, 3).setY(0.5);
+      const mirror = point.clone().setY(-0.5 + 2 * 0.006).project(m.camera);
+      const canvas = m.renderer.domElement;
+      return { point: [point.x, point.y, point.z], x: ((mirror.x + 1) / 2) * canvas.clientWidth, y: ((1 - mirror.y) / 2) * canvas.clientHeight, w: canvas.clientWidth as number, h: canvas.clientHeight as number };
+    });
+  await look(-0.4);
+  await page.waitForTimeout(500);
+  const at = await place();
+  // Le reflet du point tombe dans l'image, loin de ses bords.
+  expect(at.x).toBeGreaterThan(40);
+  expect(at.x).toBeLessThan(at.w - 40);
+  expect(at.y).toBeGreaterThan(40);
+  expect(at.y).toBeLessThan(at.h - 40);
+  await page.waitForTimeout(1500);
+  const before = await colour(page, Math.round(at.x) - 12, Math.round(at.y) - 12);
+  await page.evaluate((p) => {
+    const m = (window as any).__museum;
+    const scene = m.world.group.parent;
+    let box: any = null;
+    let basic: any = null;
+    scene.traverse((o: any) => {
+      if (!box && o.isMesh && o.geometry.type === 'BoxGeometry') box = o;
+      if (!basic && o.isMesh && o.material.type === 'MeshBasicMaterial') basic = o.material;
+    });
+    const material = new basic.constructor();
+    material.color.setRGB(3000, 3000, 3000);
+    const cube = new box.constructor(new box.geometry.constructor(0.02, 0.02, 0.02), material);
+    cube.position.set(p[0], p[1], p[2]);
+    scene.add(cube);
+  }, at.point);
+  // Le regard bouge d'un rien : la scène est redessinée, avec le point.
+  await look(-0.4001);
+  await page.waitForTimeout(500);
+  const again = await place();
+  expect(Math.abs(again.x - at.x)).toBeLessThan(1);
+  expect(Math.abs(again.y - at.y)).toBeLessThan(1);
+  await page.waitForTimeout(1500);
+  const after = await colour(page, Math.round(at.x) - 12, Math.round(at.y) - 12);
+  for (let c = 0; c < 3; c++) expect(Math.abs(after[c] - before[c])).toBeLessThan(12);
+  expect(errors).toEqual([]);
+});
+
 test('sans carte graphique, ou hors du niveau le plus élevé, l’image n’a pas de finitions', async ({ page }) => {
   await openMuseum(page);
   expect(await finitions(page)).toBe(false);

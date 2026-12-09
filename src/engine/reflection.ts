@@ -63,7 +63,15 @@ const shader = {
           vec2 offset = vec2(float(i), float(j)) * texel * 1.6;
           // Un voisin situé derrière un mur ne compte pas.
           if (guarded && !onFloor(vWorld.xz + toGround * offset)) continue;
-          sum += texture2D(tDiffuse, uv + offset).rgb;
+          // Un point isolé de l'image du reflet, hors de l'échelle des couleurs, devenait sous ce flou un petit
+          // carré quadrillé par ses 25 échantillons, qui apparaissait et disparaissait au gré des pas. Les
+          // finitions de l'image, qui ne plafonnent plus les couleurs, le rendaient éclatant. L'image du reflet
+          // n'a pas de correction des tons : l'éclat d'une lumière sur une surface lisse peut y valoir des
+          // centaines de fois le blanc. Chaque échantillon est donc plafonné au blanc, et un échantillon négatif
+          // ou non défini (toute comparaison avec lui est fausse) est écarté.
+          vec3 c = texture2D(tDiffuse, uv + offset).rgb;
+          if (!(c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0)) continue;
+          sum += min(c, vec3(1.0));
           count += 1.0;
         }
       }

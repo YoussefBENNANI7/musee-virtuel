@@ -1,6 +1,6 @@
 # Musée virtuel personnalisable : état du projet
 
-Mis à jour le 8 décembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
+Mis à jour le 9 décembre 2026. Ce document permet de reprendre le projet dans une nouvelle conversation sans rien perdre : vision, décisions prises, avancement, points en attente et organisation du code.
 
 ---
 
@@ -1035,6 +1035,16 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - **À vérifier par le porteur, sur son Mac** : la fluidité avec les finitions (elles s'activent seules sur un Mac récent) et le rendu de la police sur son téléphone.
 - **Remis au porteur** : une page privée, avant et après, lot par lot, sur ordinateur et sur téléphone, pour les deux musées, avec les trois polices.
 
+### Petits carrés lumineux dans le reflet du sol : corrigés (9 décembre 2026)
+
+- **Signalé par le porteur** sur son Mac, le lendemain du versement des six lots : de petits carrés de pixels, blancs ou dorés, qui apparaissent et disparaissent au sol pendant la marche, dans les deux musées.
+- **Cause.** Le reflet du sol est d'abord dessiné dans une image à part, sans correction des tons. L'éclat d'une lumière sur une surface lisse peut y valoir des centaines de fois le blanc ; un point isolé peut aussi y être négatif ou non défini. Le léger flou du sol (25 échantillons) faisait de chacun de ces points un petit carré quadrillé.
+  - **Avant les six lots**, l'écran plafonnait ces valeurs avant de les mêler au sol : les carrés existaient déjà, mais à peine visibles (vérifié sur la version d'avant les lots).
+  - **Avec les finitions de l'image** (lot 1), qui gardent toute l'échelle des lumières pour le halo, ce plafond disparaît : les carrés devenaient éclatants. Les finitions ne s'activent qu'avec une carte graphique : les tests ne pouvaient pas les voir. Les captures de l'aperçu du 8 décembre (finitions forcées) les montraient déjà, sans que cela ait été remarqué.
+- **Correction** (`src/engine/reflection.ts`) : chaque échantillon du flou est plafonné au blanc, et un échantillon négatif ou non défini est écarté. Les carrés disparaissent, avec et sans finitions. Le reste de l'image est inchangé : captures de la veille et du jour comparées pixel par pixel, sur ordinateur et sur téléphone ; seuls diffèrent les endroits où étaient les défauts.
+- **Test ajouté** (`tests/e2e/finitions.spec.ts`) : un point très vif posé devant le visiteur ne laisse pas de carré dans le reflet du sol. Sans la correction, il échoue (+80 de luminosité à cet endroit) ; avec, il passe. 393 tests unitaires et 129 tests dans un navigateur, tous au vert.
+- **Enregistré sur la branche `claude/focused-brahmagupta-dsax2k` ; en attente de l'accord du porteur pour `main`.** À vérifier ensuite sur son Mac : plus aucun carré au sol.
+
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
 - ~~Chambre forte plus claire~~ : piste « Ivoire et laiton » choisie, appliquée et versée dans `main` le 30 novembre 2026 (voir « Chambre forte plus claire : deux pistes à comparer »).
@@ -1252,7 +1262,7 @@ scripts/lumiere-installer.mjs  Prépare un ordinateur pour ce calcul (« npm run
 scripts/editeur-serveur.mjs Service d'écriture de l'éditeur, ajouté au serveur de développement : musées, images,
                             page de choix et couvertures, calcul de la lumière, rétablissement de la démonstration
 tests/unit/                 Tests unitaires (Vitest) : 393 tests
-tests/e2e/                  Tests dans un navigateur (Playwright) : 128 tests
+tests/e2e/                  Tests dans un navigateur (Playwright) : 129 tests
 tests/fixtures/             Musée de test figé, indépendant de la démo
 docs/selection-oeuvres.md   Sélection d'œuvres réelles : source et licence de chaque pièce
 docs/selection-oeuvres.json Les mêmes données, pour l'intégration
