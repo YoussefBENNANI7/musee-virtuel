@@ -1,7 +1,7 @@
 import { benchFootprint } from '../engine/furniture';
 import { MARGIN, MIN_DOOR_WIDTH, WALLS, buildLayout, roomRect, wallFrame } from '../engine/layout';
 import { resolveStyle } from '../engine/styles';
-import type { ArtworkConfig, DoorConfig, MuseumConfig, RoomConfig, WallId } from '../engine/types';
+import type { DoorConfig, MuseumConfig, RoomConfig, WallId } from '../engine/types';
 import { validateMuseum, type Issue } from '../engine/validate';
 
 /*
@@ -417,14 +417,7 @@ export function removeRoom(museum: MuseumConfig, roomId: string): PlanChange {
   if (room.artworks.length) {
     museum.reserve = [...(museum.reserve ?? []), ...room.artworks];
     notes.push(room.artworks.length > 1 ? `ses ${room.artworks.length} œuvres sont rangées en réserve` : 'son œuvre est rangée en réserve');
-    // Les parcours ne passent que par des œuvres accrochées.
-    const moved = new Set(room.artworks.map((a: ArtworkConfig) => a.id));
-    for (const tour of museum.tours ?? []) tour.stops = tour.stops.filter((id) => !moved.has(id));
-    const emptied = (museum.tours ?? []).filter((t) => t.stops.length === 0);
-    if (emptied.length) {
-      museum.tours = museum.tours!.filter((t) => t.stops.length > 0);
-      notes.push(emptied.length > 1 ? `${emptied.length} parcours, vides désormais, sont retirés` : 'un parcours, vide désormais, est retiré');
-    }
+    // Elles quittent leurs parcours au rangement qui suit toute modification du plan (`tidyTours`), qui le dit.
   }
   if (museum.start.room === room.id) {
     const next = neighbours[0] ?? museum.rooms[0];

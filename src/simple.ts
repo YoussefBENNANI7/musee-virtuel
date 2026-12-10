@@ -26,6 +26,8 @@ export function startSimple(app: App, fallback: boolean): View {
   const { museum, guide } = app;
   const all = new Map<string, ArtworkConfig>();
   for (const room of museum.rooms) for (const a of room.artworks) all.set(a.id, a);
+  /** « Titre, artiste » : sans virgule qui traîne quand l'artiste reste à préciser. */
+  const byline = (a: ArtworkConfig) => [tr(a.title, app.lang), loc(a.artist, app.lang).trim()].filter(Boolean).join(', ');
 
   // Les tableaux générés ne sont dessinés que lorsqu'ils approchent de l'écran.
   const lazy = new IntersectionObserver(
@@ -44,7 +46,7 @@ export function startSimple(app: App, fallback: boolean): View {
   );
 
   function picture(a: ArtworkConfig): HTMLElement | null {
-    const alt = `${tr(a.title, app.lang)}, ${loc(a.artist, app.lang)}`;
+    const alt = byline(a);
     if (a.type === 'painting') {
       const img = h('img', { alt });
       img.style.aspectRatio = `${a.width} / ${a.height}`;
@@ -94,7 +96,7 @@ export function startSimple(app: App, fallback: boolean): View {
         const list = h('ol');
         for (const id of tour.stops) {
           const a = all.get(id);
-          if (a) list.append(h('li', {}, h('a', { href: `#art-${id}` }, `${tr(a.title, app.lang)}, ${loc(a.artist, app.lang)}`)));
+          if (a) list.append(h('li', {}, h('a', { href: `#art-${id}` }, byline(a))));
         }
         section.append(h('h3', {}, tr(tour.name, app.lang)), h('p', {}, tr(tour.description, app.lang)), list);
       }

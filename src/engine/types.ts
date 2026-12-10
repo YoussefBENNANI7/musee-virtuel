@@ -48,7 +48,18 @@ export type ImageSource =
    * Image fournie par le musée. `npm run images` complète les autres champs :
    * dimensions du fichier en pixels, et versions allégées disponibles (grand côté, en pixels).
    */
-  | { src: string; width?: number; height?: number; variants?: number[] }
+  | {
+      src: string;
+      width?: number;
+      height?: number;
+      variants?: number[];
+      /**
+       * Zone de la photo d'origine que l'éditeur a gardée en la recadrant : depuis la gauche, depuis le haut,
+       * largeur, hauteur (de 0 à 1). Les détails commentés suivent ainsi un nouveau recadrage. Ignorée par le
+       * moteur de visite.
+       */
+      crop?: [number, number, number, number];
+    }
   /** Tableau fictif dessiné par le moteur à partir d'une graine. */
   | { generator: PaintingGenerator; seed: number; mono?: boolean };
 

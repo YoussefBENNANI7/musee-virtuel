@@ -8,11 +8,12 @@ import { buildMap } from '../engine/map';
 import { PLANS } from '../engine/plans';
 import { STYLES, resolveStyle } from '../engine/styles';
 import type { LumiereState } from '../engine/lumiere';
-import type { ArtworkConfig, L10n, MuseumConfig, PaintingConfig, RoomConfig, StyleId, WallId } from '../engine/types';
+import type { ArtworkConfig, L10n, MuseumConfig, PaintingConfig, RoomConfig, StyleId, TourConfig, WallId } from '../engine/types';
 import { validateMuseum, type Issue } from '../engine/validate';
 import * as api from './api';
 import { applyImport, baseName, isPhoto, planImport, tableFor, type ImportPlan, type ImportReport } from './import';
 import { allWorks, createMuseum, hangIn, newPainting, newWorkId, rehang, removeWork, shift, toReserve } from './modele';
+import { WHOLE, addDetail, addStop, addTour, followCrop, hungWorks, moveDetail, moveStop, removeDetail, removeStop, removeTour, tidyTours, type Zone } from './parcours';
 import { drawPlan, num, type AddHandle } from './plan';
 import {
   LIMITS,
@@ -79,13 +80,17 @@ const metres = (value: number) => `${value.toFixed(1).replace('.', ',')} m`;
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 // --- État de l'éditeur -------------------------------------------------------------
-type Tab = 'musee' | 'salles' | 'oeuvres' | 'controle';
+type Tab = 'musee' | 'salles' | 'parcours' | 'oeuvres' | 'controle';
 let museum: MuseumConfig;
 let issues: Issue[] = [];
 let tab: Tab = 'oeuvres';
 let roomId = '';
 /** Œuvre dont la fiche est ouverte, ou null pour la liste. */
 let editing: string | null = null;
+/** Parcours ouvert dans l'onglet Parcours, ou null pour la liste. */
+let tourEditing: string | null = null;
+/** Un nouveau parcours attend l'œuvre par laquelle il commence. */
+let choosing = false;
 const undoStack: string[] = [];
 
 /**
@@ -279,6 +284,7 @@ async function confirmProtectedEdit() {
   typing = false;
   $('undo').hidden = undoStack.length === 0;
   if (editing && !allWorks(museum).some((a) => a.id === editing)) editing = null;
+  if (tourEditing && !(museum.tours ?? []).some((t) => t.id === tourEditing)) tourEditing = null;
   check();
   renderPane();
   renderHeader();
@@ -294,14 +300,20 @@ function renderGuard() {
 }
 
 /** Applique un changement qui déplace ou transforme des œuvres : on raccroche, on contrôle, on enregistre. */
-function commit(change: () => void, redraw = true) {
+/** Applique une modification. Renvoie ce qu'elle a changé dans les parcours, en mots. */
+function commit(change: () => void, redraw = true): string[] {
   snapshot();
   change();
   const moved = rehang(museum);
-  if (moved.length) notify(`${plural(moved.length, 'œuvre ne tient plus', 'œuvres ne tiennent plus')} sur son mur : ${moved.length > 1 ? 'elles sont rangées' : 'elle est rangée'} en réserve.`);
+  // Un parcours ne passe que par des œuvres accrochées : sans ce rangement, la visite refuserait de s'ouvrir.
+  const tours = tidyTours(museum);
+  const parts = moved.length ? [`${plural(moved.length, 'œuvre ne tient plus', 'œuvres ne tiennent plus')} sur son mur : ${moved.length > 1 ? 'elles sont rangées' : 'elle est rangée'} en réserve`] : [];
+  parts.push(...tours.map(capital));
+  if (parts.length) notify(`${parts.join('. ')}.`);
   check();
   if (redraw) renderPane();
   scheduleSave();
+  return tours;
 }
 
 /** Un champ de texte vient de changer : on enregistre sans redessiner, pour ne pas gêner la saisie. */
@@ -329,6 +341,7 @@ $('undo').addEventListener('click', () => {
   lastReport = null;
   $('undo').hidden = undoStack.length === 0;
   if (editing && !allWorks(museum).some((a) => a.id === editing)) editing = null;
+  if (tourEditing && !(museum.tours ?? []).some((t) => t.id === tourEditing)) tourEditing = null;
   check();
   renderPane();
   renderHeader();
@@ -345,7 +358,7 @@ function field(label: string, value: string, onInput: (value: string) => void, o
 }
 
 /** Un texte du musée : un champ par langue. */
-function l10nFields(label: string, target: L10n, options: { multiline?: boolean; placeholder?: string } = {}, after: () => void = touched) {
+function l10nFields(label: string, target: L10n, options: { multiline?: boolean; rows?: number; placeholder?: string } = {}, after: () => void = touched) {
   return museum.langs.map((lang) =>
     field(museum.langs.length > 1 ? `${label} (${LANG_NAMES[lang] ?? lang})` : label, target[lang] ?? '', (value) => {
       target[lang] = value;
@@ -380,6 +393,7 @@ function renderTabs() {
   const tabs: [Tab, string][] = [
     ['oeuvres', 'Œuvres'],
     ['salles', 'Salles'],
+    ['parcours', 'Parcours'],
     ['musee', 'Musée'],
     ['controle', errors ? `Contrôle (${errors})` : warnings ? `À compléter (${warnings})` : 'Contrôle'],
   ];
@@ -392,6 +406,8 @@ function renderTabs() {
         onclick: () => {
           tab = id;
           editing = null;
+          tourEditing = null;
+          choosing = false;
           renderTabs();
           renderPane();
         },
@@ -406,7 +422,7 @@ function renderPane() {
   const pane = $('pane');
   // Un import préparé occupe l'onglet Œuvres ; une fiche ouverte depuis le contrôle passe devant lui.
   const importing = tab === 'oeuvres' && pending !== null && !editing;
-  const view = `${tab}:${tab === 'oeuvres' ? (importing ? '#import' : (editing ?? '')) : ''}`;
+  const view = `${tab}:${tab === 'oeuvres' ? (importing ? '#import' : (editing ?? '')) : tab === 'parcours' ? (choosing ? '#nouveau' : (tourEditing ?? '')) : ''}`;
   const scroll = pane.scrollTop;
   // Le champ, le bouton ou la salle du plan qui avait la main la retrouve dans la vue redessinée.
   const active = document.activeElement;
@@ -415,6 +431,7 @@ function renderPane() {
   if (shownView === 'oeuvres:') listScroll = scroll;
   if (tab === 'musee') fill(pane, museumPane());
   else if (tab === 'salles') fill(pane, roomsPane());
+  else if (tab === 'parcours') fill(pane, toursPane());
   else if (tab === 'controle') fill(pane, checkPane());
   else fill(pane, importing ? importPane() : editing ? workForm() : worksPane());
   // Même vue redessinée : on ne bouge pas. Autre vue : elle s'ouvre en haut.
@@ -801,13 +818,17 @@ function commitPlan(op: Plan, said: (change: PlanChange, draft: MuseumConfig) =>
     return refusePlan(error.message);
   }
   const moved = rehang(draft);
+  // Les œuvres parties en réserve quittent leurs parcours avant le contrôle : sinon il refuserait le changement,
+  // un parcours passant alors par une œuvre décrochée.
+  const left = tidyTours(draft);
   const problem = planProblem(museum, draft);
   if (problem) return refusePlan(problem);
-  commit(() => (museum = draft), false);
+  const tours = [...left, ...commit(() => (museum = draft), false)];
   const before = roomId;
   if (change.select) roomId = change.select;
   const parts = [said(change, draft), ...change.notes.map(capital)];
   if (moved.length) parts.push(`${plural(moved.length, 'œuvre ne tient plus', 'œuvres ne tiennent plus')} à sa place : ${moved.length > 1 ? 'elles sont rangées' : 'elle est rangée'} en réserve`);
+  parts.push(...tours.map(capital));
   const message = parts.filter(Boolean).join('. ');
   if (message) notify(`${message}.`);
   // Une salle ajoutée ou retirée : on remonte au plan, où la salle désormais choisie a la main.
@@ -1143,6 +1164,191 @@ function planView() {
   const map = buildMap(box, museum, () => {}, true);
   map.setCurrent(roomId);
   return box;
+}
+
+// --- Onglet Parcours ----------------------------------------------------------------------------------
+/** Une œuvre dans une liste de l'onglet Parcours : son titre la montre dans l'aperçu. Numérotée dans un parcours. */
+function tourRow(art: ArtworkConfig, actions: Child[], number?: number) {
+  const home = museum.rooms.find((r) => r.artworks.includes(art));
+  return h('li', { class: number ? 'work stop' : 'work' },
+    number ? h('span', { class: 'stop-number', 'aria-hidden': 'true' }, String(number)) : null,
+    thumb(art),
+    h('div', { class: 'work-text' },
+      h('button', { type: 'button', class: 'work-title', title: 'Voir dans le musée', onclick: () => focusPreview({ art: art.id }) }, titleOf(art)),
+      h('span', { class: 'muted' }, [text(art.artist).trim() || 'Artiste à préciser', home ? text(home.name) : ''].filter(Boolean).join(' · ')),
+    ),
+    h('div', { class: 'work-actions' }, ...actions),
+  );
+}
+
+/** Les œuvres accrochées que `keep` retient, salle par salle, chacune avec son bouton. */
+function worksByRoom(keep: (art: ArtworkConfig) => boolean, action: (art: ArtworkConfig) => Child, heading: 'h3' | 'h4' = 'h3'): Child[] {
+  return museum.rooms.map((r) => {
+    const works = r.artworks.filter(keep);
+    if (!works.length) return null;
+    return h('section', { class: heading === 'h3' ? 'wall' : 'room-group' },
+      h(heading, {}, text(r.name), h('span', { class: 'muted' }, ` · ${plural(works.length, 'œuvre', 'œuvres')}`)),
+      h('ul', { class: 'works' }, ...works.map((art) => tourRow(art, [action(art)]))),
+    );
+  });
+}
+
+function openTour(id: string) {
+  tourEditing = id;
+  choosing = false;
+  renderPane();
+  $('pane').scrollTop = 0;
+  const first = (museum.tours ?? []).find((t) => t.id === id)?.stops[0];
+  if (first) focusPreview({ art: first });
+}
+
+function toursPane(): Child[] {
+  const open = (museum.tours ?? []).find((t) => t.id === tourEditing);
+  if (open) return tourForm(open);
+  tourEditing = null;
+  if (choosing) return firstStopPane();
+  const tours = museum.tours ?? [];
+  const works = new Map(allWorks(museum).map((a) => [a.id, a]));
+  return [
+    h('h2', {}, 'Parcours'),
+    h('p', { class: 'muted' }, 'Un parcours propose au visiteur une suite d’œuvres à voir dans l’ordre\u00a0: «\u00a0L’essentiel en dix œuvres\u00a0», «\u00a0Les paysages\u00a0»… Dans la visite, il les trouve sous le bouton «\u00a0Parcours\u00a0»\u00a0; la vue simplifiée les montre aussi.'),
+    tours.length
+      ? h('ul', { class: 'works', id: 'tours-list' },
+          ...tours.map((t) => {
+            const first = works.get(t.stops[0] ?? '');
+            const about = text(t.description).trim();
+            return h('li', { class: 'work' },
+              first ? thumb(first) : h('span', { class: 'thumb empty' }, 'Parcours'),
+              h('div', { class: 'work-text' },
+                h('button', { type: 'button', class: 'work-title', onclick: () => openTour(t.id) }, text(t.name).trim() || 'Sans nom'),
+                h('span', { class: 'muted one-line' }, `${plural(t.stops.length, 'œuvre', 'œuvres')} · ${about || 'présentation à écrire'}`),
+              ),
+              h('div', { class: 'work-actions' }, h('button', { type: 'button', onclick: () => openTour(t.id) }, 'Modifier')),
+            );
+          }),
+        )
+      : h('p', { class: 'muted empty-wall', id: 'tours-empty' }, 'Ce musée n’a pas encore de parcours.'),
+    hungWorks(museum).length
+      ? h('div', { class: 'row' },
+          h('button', {
+            type: 'button',
+            class: 'primary',
+            id: 'tour-new',
+            onclick: () => {
+              choosing = true;
+              renderPane();
+            },
+          }, 'Nouveau parcours'),
+        )
+      : h('p', { class: 'callout', id: 'tours-no-works' }, 'Accrochez d’abord des œuvres dans les salles : un parcours ne montre que des œuvres accrochées.'),
+  ];
+}
+
+/** Un nouveau parcours commence par une œuvre : il n'est jamais vide, ce qui empêcherait le musée de s'ouvrir. */
+function firstStopPane(): Child[] {
+  return [
+    h('button', { type: 'button', class: 'back', onclick: () => ((choosing = false), renderPane()) }, '← Tous les parcours'),
+    h('h2', {}, 'Nouveau parcours'),
+    h('p', { class: 'muted' }, 'Choisissez l’œuvre par laquelle il commence. Vous ajouterez ensuite les suivantes, et vous lui donnerez un nom.'),
+    ...worksByRoom(() => true, (art) =>
+      h('button', {
+        type: 'button',
+        'aria-label': `Commencer le parcours par ${guillemets(titleOf(art))}`,
+        onclick: () => {
+          let id = '';
+          commit(() => (id = addTour(museum, art.id).id), false);
+          choosing = false;
+          tourEditing = id;
+          renderPane();
+          $('pane').scrollTop = 0;
+          // Le nom proposé est sélectionné : il suffit de taper le vrai.
+          const name = $('pane').querySelector<HTMLInputElement>('input');
+          name?.focus();
+          name?.select();
+          focusPreview({ art: art.id });
+        },
+      }, 'Commencer par celle-ci'),
+    ),
+  ];
+}
+
+function tourForm(tour: TourConfig): Child[] {
+  const works = new Map(allWorks(museum).map((a) => [a.id, a]));
+  const name = () => text(tour.name).trim() || 'Sans nom';
+  const others = (art: ArtworkConfig) => !tour.stops.includes(art.id);
+  const drop = async () => {
+    tourEditing = null;
+    commit(() => removeTour(museum, tour));
+  };
+  const remove = async (i: number) => {
+    if (tour.stops.length > 1) return void commit(() => removeStop(tour, i));
+    // Un parcours vide empêcherait le musée de s'ouvrir : retirer sa dernière œuvre le supprime.
+    if (await askConfirm(`Retirer sa dernière œuvre supprime le parcours ${guillemets(name())}. Continuer\u00a0?`, 'Les œuvres restent dans le musée.', 'Supprimer le parcours', true)) await drop();
+  };
+  const href = `./?m=${encodeURIComponent(museum.id)}&accueil=non&presentation=${encodeURIComponent(tour.id)}`;
+  return [
+    h('button', { type: 'button', class: 'back', onclick: () => ((tourEditing = null), renderPane()) }, '← Tous les parcours'),
+    h('h2', { id: 'tour-title' }, name()),
+    ...l10nFields('Nom du parcours', tour.name, { placeholder: 'Les paysages, L’essentiel en dix œuvres…' }, () => {
+      touched();
+      $('tour-title').textContent = name();
+    }),
+    ...l10nFields('Présentation', tour.description, { multiline: true, rows: 3, placeholder: 'Une ou deux phrases\u00a0: ce que le visiteur va découvrir, et le temps qu’il lui faut.' }),
+    h('section', { class: 'wall', id: 'tour-stops' },
+      h('h3', {}, 'Les œuvres, dans l’ordre de la visite', h('span', { class: 'muted' }, ` · ${plural(tour.stops.length, 'œuvre', 'œuvres')}`)),
+      h('ol', { class: 'works' },
+        ...tour.stops.map((id, i) => {
+          const art = works.get(id);
+          if (!art) return null;
+          const title = titleOf(art);
+          return tourRow(art, [
+            h('button', { type: 'button', id: `stop-up-${id}`, title: 'Plus tôt dans le parcours', 'aria-label': `Avancer ${guillemets(title)} d’un cran`, disabled: i === 0, onclick: () => commit(() => moveStop(tour, i, -1)) }, '↑'),
+            h('button', { type: 'button', id: `stop-down-${id}`, title: 'Plus tard dans le parcours', 'aria-label': `Reculer ${guillemets(title)} d’un cran`, disabled: i === tour.stops.length - 1, onclick: () => commit(() => moveStop(tour, i, 1)) }, '↓'),
+            h('button', { type: 'button', 'aria-label': `Retirer ${guillemets(title)} du parcours`, onclick: () => void remove(i) }, 'Retirer'),
+          ], i + 1);
+        }),
+      ),
+    ),
+    h('section', { class: 'wall', id: 'tour-add' },
+      h('h3', {}, 'Ajouter une œuvre'),
+      h('p', { class: 'muted' }, 'Elle se place à la fin du parcours\u00a0; les flèches la font avancer.'),
+      ...(hungWorks(museum).some(others)
+        ? worksByRoom(others, (art) =>
+            h('button', {
+              type: 'button',
+              'aria-label': `Ajouter ${guillemets(titleOf(art))} au parcours`,
+              onclick: () => {
+                commit(() => addStop(tour, art.id));
+                focusPreview({ art: art.id });
+              },
+            }, 'Ajouter'), 'h4')
+        : [h('p', { class: 'muted empty-wall' }, 'Toutes les œuvres accrochées sont déjà dans ce parcours.')]),
+    ),
+    h('div', { class: 'row end' },
+      h('a', {
+        class: 'ghost',
+        id: 'tour-try',
+        href,
+        target: '_blank',
+        rel: 'noopener',
+        // Une modification attend encore d'être enregistrée : le musée s'ouvre une fois à jour.
+        onclick: async (e: Event) => {
+          if (!saveTimer && !saving) return;
+          e.preventDefault();
+          await save();
+          window.open(href, '_blank', 'noopener');
+        },
+      }, 'Essayer le parcours ↗'),
+      h('button', {
+        type: 'button',
+        class: 'danger',
+        id: 'tour-remove',
+        onclick: async () => {
+          if (await askConfirm(`Supprimer le parcours ${guillemets(name())}\u00a0?`, 'Ses œuvres restent dans le musée.')) await drop();
+        },
+      }, 'Supprimer le parcours'),
+    ),
+  ];
 }
 
 // --- Onglet Œuvres : la liste -------------------------------------------------------------
@@ -1841,6 +2047,7 @@ function workForm(): Child[] {
       else delete art.link;
       touched();
     }, { placeholder: 'https://…', type: 'url' }),
+    managed ? detailsBlock(painting!, managed) : null,
     painting && museum.rooms.length > 1
       ? h('label', { class: 'field' },
           h('span', {}, 'Salle'),
@@ -1875,6 +2082,105 @@ function workForm(): Child[] {
   ];
 }
 
+// --- Onglet Œuvres : les détails commentés d'une œuvre -----------------------------------------------
+/**
+ * Des points numérotés sur la photo de l'œuvre, chacun avec un titre et quelques lignes. Le visiteur les
+ * retrouve au même endroit en agrandissant l'œuvre. Un clic sur la photo pose un détail ; un point se
+ * déplace en le faisant glisser, ou avec les flèches du clavier.
+ */
+function detailsBlock(art: PaintingConfig, image: api.StoredImage): Child {
+  const details = art.details ?? [];
+  const img = h('img', { alt: `Photo de ${guillemets(titleOf(art))}`, src: imageUrl(image, base(), 1024) });
+  img.draggable = false;
+  const spot = (e: { clientX: number; clientY: number }) => {
+    const rect = img.getBoundingClientRect();
+    return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height] as const;
+  };
+  /** Mène au titre d'un détail, à remplir. */
+  const toText = (n: number) => {
+    const box = document.getElementById(`detail-${n}`);
+    box?.scrollIntoView({ block: 'nearest' });
+    box?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  };
+  const add = (x: number, y: number) => {
+    commit(() => addDetail(museum, art, x, y));
+    toText(art.details?.length ?? 0);
+    focusPreview({ art: art.id });
+  };
+  const dots = details.map((d, i) => {
+    const title = text(d.title).trim();
+    const dot = h('button', {
+      type: 'button',
+      class: 'detail-dot',
+      id: `detail-dot-${i + 1}`,
+      style: `left: ${d.at[0] * 100}%; top: ${d.at[1] * 100}%`,
+      'aria-label': `Détail ${i + 1}${title ? `\u00a0: ${title}` : ''}. Les flèches du clavier le déplacent.`,
+      title: title || `Détail ${i + 1}`,
+      // Au clavier : Entrée mène à son texte.
+      onclick: (e: MouseEvent) => e.detail === 0 && toText(i + 1),
+      onkeydown: (e: KeyboardEvent) => {
+        const step = e.shiftKey ? 0.05 : 0.01;
+        const delta = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, [number, number]>)[e.key];
+        if (!delta) return;
+        e.preventDefault();
+        commit(() => moveDetail(d, d.at[0] + delta[0], d.at[1] + delta[1]));
+      },
+    }, String(i + 1));
+    dot.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try {
+        dot.setPointerCapture(e.pointerId);
+      } catch {
+        // Pointeur déjà relâché : le glisser s'arrête au premier mouvement.
+      }
+      const start = { x: e.clientX, y: e.clientY };
+      let at: [number, number] | null = null;
+      const move = (ev: PointerEvent) => {
+        if (!at && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+        const [x, y] = spot(ev);
+        at = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+        dot.style.left = `${at[0] * 100}%`;
+        dot.style.top = `${at[1] * 100}%`;
+      };
+      const end = () => {
+        dot.removeEventListener('pointermove', move);
+        dot.removeEventListener('pointerup', end);
+        dot.removeEventListener('pointercancel', end);
+        const to = at;
+        if (to) commit(() => moveDetail(d, to[0], to[1]));
+        else toText(i + 1);
+      };
+      dot.addEventListener('pointermove', move);
+      dot.addEventListener('pointerup', end);
+      dot.addEventListener('pointercancel', end);
+    });
+    return dot;
+  });
+  const stage = h('div', { class: 'detail-stage', id: 'detail-stage' }, img, ...dots);
+  stage.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('.detail-dot')) return;
+    const [x, y] = spot(e);
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) add(x, y);
+  });
+  return h('section', { class: 'wall details', id: 'details' },
+    h('h3', {}, 'Détails à regarder de près', details.length ? h('span', { class: 'muted' }, ` · ${details.length}`) : null),
+    h('p', { class: 'muted' }, 'Le visiteur les découvre en agrandissant l’œuvre\u00a0: un point numéroté sur la photo, un titre et quelques lignes. Cliquez sur la photo à l’endroit d’un détail\u00a0; faites glisser un point pour le déplacer.'),
+    stage,
+    h('div', { class: 'row' }, h('button', { type: 'button', id: 'detail-add', onclick: () => add(0.5, 0.5) }, 'Ajouter un détail au centre de la photo')),
+    ...details.map((d, i) =>
+      h('fieldset', { class: 'detail', id: `detail-${i + 1}` },
+        h('legend', {}, `Détail ${i + 1}`),
+        ...l10nFields('Titre', d.title, { placeholder: 'Ce que montre ce point, en quelques mots' }),
+        ...l10nFields('Texte', d.text, { multiline: true, rows: 3, placeholder: 'Deux ou trois phrases pour le visiteur.' }),
+        h('div', { class: 'row end' },
+          h('button', { type: 'button', class: 'danger', id: `detail-remove-${i + 1}`, onclick: () => commit(() => removeDetail(art, d)) }, 'Retirer ce détail'),
+        ),
+      ),
+    ),
+  );
+}
+
 // --- Recadrage -------------------------------------------------------------------------------
 let cropTarget: PaintingConfig | null = null;
 const cropBox = { x: 0, y: 0, w: 1, h: 1 };
@@ -1906,12 +2212,31 @@ async function applyCrop(full: boolean) {
   if (!(await mayEdit())) return;
   try {
     status('Recadrage…', 'busy');
-    const image = await api.cropImage(museum.id, art.id, full ? null : { ...cropBox });
+    const after: Zone = full ? WHOLE : { ...cropBox };
+    const { image, source } = await api.cropImage(museum.id, art.id, full ? null : after);
+    if (!full) image.crop = [after.x, after.y, after.w, after.h].map((n) => Math.round(n * 10000) / 10000) as [number, number, number, number];
+    // Où la photo d'avant se trouvait dans la photo d'origine : l'éditeur le retient depuis le 10 décembre 2026,
+    // et une photo jamais recadrée a la taille de l'originale.
+    const old = 'src' in art.image ? art.image : null;
+    const before: Zone | null = old?.crop
+      ? { x: old.crop[0], y: old.crop[1], w: old.crop[2], h: old.crop[3] }
+      : old && old.width === source.width && old.height === source.height ? WHOLE : null;
+    let note = '';
     commit(() => {
+      if (art.details?.length) {
+        if (!before) note = 'Vérifiez la place des détails\u00a0: cette photo avait déjà été recadrée, et l’éditeur ne sait pas où.';
+        else {
+          const outside = followCrop(art.details, before, after);
+          note = outside
+            ? `${plural(outside, 'détail sort', 'détails sortent')} du nouveau cadre\u00a0: ${outside > 1 ? 'ils sont posés' : 'il est posé'} près du bord, à replacer.`
+            : 'Les détails ont suivi le recadrage.';
+        }
+      }
       art.image = image;
       // La hauteur de l'œuvre fait foi : sa largeur suit les nouvelles proportions.
       art.width = Math.round(((art.height * image.width!) / image.height!) * 1000) / 1000;
     });
+    if (note) notify(note);
     focusPreview({ art: art.id });
   } catch (error) {
     notify((error as Error).message);
@@ -1968,8 +2293,8 @@ window.addEventListener('keydown', (e) => {
 }
 
 // --- Onglet Contrôle ---------------------------------------------------------------------------
-/** Noms des champs dans les mots de l'éditeur. */
-const FIELD_NAMES: Record<string, string> = { description: 'commentaire' };
+/** Noms des champs dans les mots de l'éditeur : la description d'une œuvre est son commentaire, celle d'un parcours sa présentation. */
+const fieldName = (where: string, field: string) => (field === 'description' ? (where.startsWith('Parcours') ? 'présentation' : 'commentaire') : field);
 
 /**
  * Les points relevés par le contrôle, regroupés par salle ou par œuvre et dits simplement :
@@ -1982,7 +2307,7 @@ function summarize(items: Issue[]) {
     groups.set(issue.where, group);
     const untranslated = /^(.+) : traduction manquante \((.+)\)$/.exec(issue.message);
     if (untranslated) {
-      const name = FIELD_NAMES[untranslated[1]] ?? untranslated[1];
+      const name = fieldName(issue.where, untranslated[1]);
       const langs = untranslated[2].split(', ').map((l) => LANG_NAMES[l] ?? l);
       group.missing.push(museum.langs.length > 1 ? `${name} (${langs.join(', ')})` : name);
     } else if (issue.message === 'artiste manquant') group.missing.push('artiste');
@@ -1995,6 +2320,7 @@ function checkPane(): Child[] {
   const names = new Map<string, string>();
   for (const art of allWorks(museum)) names.set(art.id, titleOf(art));
   for (const r of museum.rooms) names.set(r.id, text(r.name));
+  for (const t of museum.tours ?? []) names.set(t.id, text(t.name).trim() || 'Sans nom');
   // « Œuvre "vase-2" » devient « Œuvre « Vase bleu » » : la personne ne connaît pas les identifiants.
   const readable = (where: string) => where.replace(/"([^"]+)"/g, (_, id: string) => `« ${names.get(id) ?? id} »`);
   const errors = issues.filter((i) => i.level === 'error');
@@ -2003,6 +2329,7 @@ function checkPane(): Child[] {
     h('ul', { class: 'issues' },
       ...[...groups].map(([where, group]) => {
         const artId = /^Œuvre "([^"]+)"/.exec(where)?.[1];
+        const tourId = /^Parcours "([^"]+)"/.exec(where)?.[1];
         const parts = [group.missing.length ? `à renseigner : ${group.missing.join(', ')}` : '', ...group.other].filter(Boolean);
         return h('li', {},
           h('span', {}, h('strong', {}, readable(where)), ` · ${parts.join(' ; ')}`),
@@ -2015,7 +2342,16 @@ function checkPane(): Child[] {
                   openWork(artId);
                 },
               }, 'Compléter')
-            : null,
+            : tourId && (museum.tours ?? []).some((t) => t.id === tourId)
+              ? h('button', {
+                  type: 'button',
+                  onclick: () => {
+                    tab = 'parcours';
+                    renderTabs();
+                    openTour(tourId);
+                  },
+                }, 'Compléter')
+              : null,
         );
       }),
     );
@@ -2023,7 +2359,7 @@ function checkPane(): Child[] {
     h('h2', {}, 'Contrôle du musée'),
     issues.length === 0 ? h('p', { class: 'callout ok' }, 'Tout est en ordre : le musée est complet.') : null,
     errors.length ? h('section', { class: 'callout error' }, h('h3', {}, plural(errors.length, 'erreur empêche', 'erreurs empêchent') + ' le musée de s’ouvrir'), list(summarize(errors))) : null,
-    warnings.size ? h('section', {}, h('h3', {}, plural(warnings.size, 'fiche à compléter', 'fiches à compléter')), h('p', { class: 'hint' }, 'Le musée fonctionne déjà. Ces textes manquent encore sur les cartels.'), list(warnings)) : null,
+    warnings.size ? h('section', {}, h('h3', {}, plural(warnings.size, 'fiche à compléter', 'fiches à compléter')), h('p', { class: 'hint' }, 'Le musée fonctionne déjà\u00a0: il ne manque que ces textes.'), list(warnings)) : null,
   ];
 }
 

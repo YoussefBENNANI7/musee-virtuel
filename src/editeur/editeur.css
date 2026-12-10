@@ -667,6 +667,37 @@ input[type='color'] {
   font-size: 0.82rem;
 }
 
+/* --- Onglet Parcours --------------------------------------------------------------------- */
+/* Une œuvre d'un parcours porte son numéro d'ordre devant sa vignette. */
+.work.stop {
+  grid-template-columns: 26px 52px minmax(0, 1fr) auto;
+}
+.stop-number {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font: 600 0.8rem/1 system-ui, sans-serif;
+}
+.one-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* « Ajouter une œuvre » : les œuvres groupées par salle, sous le nom de la salle, sans trait entre les salles. */
+.room-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.room-group h4 {
+  margin: 8px 0 0;
+  font: 600 0.88rem system-ui, sans-serif;
+}
+
 /* --- Fiche d'une œuvre -------------------------------------------------------------------- */
 .back {
   align-self: flex-start;
@@ -698,6 +729,62 @@ input[type='color'] {
 .picture.verso small {
   display: block;
   margin-bottom: 6px;
+}
+
+/* Détails commentés : les mêmes points numérotés que dans l'agrandissement de la visite. */
+.detail-stage {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.detail-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border: 1px solid var(--line);
+  background: #fff;
+  -webkit-user-drag: none;
+}
+.detail-dot {
+  position: absolute;
+  width: 30px;
+  min-height: 0;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(31, 90, 72, 0.92);
+  color: #fff;
+  font: 600 0.85rem/1 system-ui, sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+  touch-action: none;
+}
+.detail-dot:hover:not(:disabled),
+.detail-dot:focus-visible {
+  background: #fff;
+  color: var(--green);
+}
+.detail-dot:active {
+  cursor: grabbing;
+}
+fieldset.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+fieldset.detail legend {
+  padding: 0 6px;
+  font-weight: 600;
 }
 
 .dims {

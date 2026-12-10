@@ -111,9 +111,9 @@ export async function uploadImage(museumId: string, artId: string, file: File): 
   return ask<{ image: StoredImage }>(`museums/${museumId}/images/${artId}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body }).then((r) => r.image);
 }
 
-/** Recadre la photo d'origine d'une œuvre ; sans zone, garde toute la photo. */
+/** Recadre la photo d'origine d'une œuvre ; sans zone, garde toute la photo. Rend aussi la taille de la photo d'origine. */
 export const cropImage = (museumId: string, artId: string, crop: Crop | null) =>
-  ask<{ image: StoredImage }>(`museums/${museumId}/images/${artId}?crop=${crop ? [crop.x, crop.y, crop.w, crop.h].map((n) => n.toFixed(4)).join(',') : '0,0,1,1'}`, { method: 'POST' }).then((r) => r.image);
+  ask<{ image: StoredImage; source: { width: number; height: number } }>(`museums/${museumId}/images/${artId}?crop=${crop ? [crop.x, crop.y, crop.w, crop.h].map((n) => n.toFixed(4)).join(',') : '0,0,1,1'}`, { method: 'POST' });
 
 /** Place du musée sur la page de choix des musées. */
 export const showcase = (id: string) => ask<Showcase>(`museums/${id}/vitrine`);

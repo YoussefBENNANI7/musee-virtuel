@@ -634,3 +634,200 @@ test('importer d’un coup un dossier de photos et son tableau, le reprendre san
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('composer un parcours : première œuvre, nom, présentation, ordre ; une œuvre en réserve le quitte', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await withoutPreview(page);
+  const { id } = await create(page, 'enfilade');
+  await page.setInputFiles('#photos', [file('marine.webp'), file('paysage.webp'), file('nature morte.webp')]);
+  await expect(page.locator('.work')).toHaveCount(3);
+  await saved(page);
+  const tours = () => onDisk(id).tours;
+  const tab = (name: string) => page.locator('#tabs button', { hasText: name }).click();
+  const stops = page.locator('#tour-stops .work-title');
+
+  // Un musée neuf n'a pas de parcours. Un parcours commence par une œuvre : il n'est jamais vide.
+  await tab('Parcours');
+  await expect(page.locator('#tours-empty')).toHaveText('Ce musée n’a pas encore de parcours.');
+  await page.locator('#tour-new').click();
+  await page.getByRole('button', { name: 'Commencer le parcours par « Marine »' }).click();
+  await expect(page.locator('#tour-title')).toHaveText('Parcours 1');
+  // Le nom proposé est sélectionné : il suffit de taper le vrai.
+  await page.keyboard.type('Les marines');
+  await expect(page.locator('#tour-title')).toHaveText('Les marines');
+  await page.getByRole('button', { name: 'Ajouter « Paysage » au parcours' }).click();
+  await page.getByRole('button', { name: 'Ajouter « Nature morte » au parcours' }).click();
+  await expect(stops).toHaveText(['Marine', 'Paysage', 'Nature morte']);
+  // La dernière avance d'un cran ; la première ne peut pas avancer.
+  await expect(page.locator('#stop-up-marine')).toBeDisabled();
+  await page.locator('#stop-up-nature-morte').click();
+  await expect(stops).toHaveText(['Marine', 'Nature morte', 'Paysage']);
+  await saved(page);
+  expect(tours()).toEqual([{ id: 'parcours-1', name: { fr: 'Les marines' }, description: { fr: '' }, stops: ['marine', 'nature-morte', 'paysage'] }]);
+
+  // Le contrôle signale la présentation à écrire, et y mène.
+  await tab('À compléter');
+  const line = page.locator('.issues li', { hasText: 'Parcours « Les marines »' });
+  await expect(line).toContainText('Parcours « Les marines » · à renseigner : présentation');
+  await line.getByRole('button', { name: 'Compléter' }).click();
+  await expect(page.locator('#tour-title')).toHaveText('Les marines');
+  await page.locator('label.field', { hasText: 'Présentation' }).locator('textarea').fill('La mer, puis la terre.');
+  await saved(page);
+  expect(tours()[0].description).toEqual({ fr: 'La mer, puis la terre.' });
+  await page.locator('.back', { hasText: 'Tous les parcours' }).click();
+  await expect(page.locator('#tours-list li')).toHaveCount(1);
+  await expect(page.locator('#tours-list li')).toContainText('3 œuvres · La mer, puis la terre.');
+
+  // Une œuvre mise en réserve quitte le parcours (la visite ne montre que les œuvres accrochées), et l'éditeur le dit.
+  await tab('Œuvres');
+  await page.locator('.work', { hasText: 'Paysage' }).locator('select').selectOption('reserve');
+  await expect(page.locator('#notice')).toContainText('L’œuvre « Paysage » n’est plus accrochée : elle quitte le parcours « Les marines ».');
+  await saved(page);
+  expect(tours()[0].stops).toEqual(['marine', 'nature-morte']);
+  // « Annuler » la raccroche, et la remet dans le parcours.
+  await page.locator('#undo').click();
+  await saved(page);
+  expect(tours()[0].stops).toEqual(['marine', 'nature-morte', 'paysage']);
+
+  // La visite le propose : la vue simplifiée le montre, ses œuvres dans l'ordre.
+  await page.goto(`/?m=${id}&accueil=non&vue=simple`);
+  await page.waitForSelector('body.ready');
+  const section = page.locator('section', { has: page.locator('h2', { hasText: 'Parcours de visite' }) });
+  await expect(section.locator('h3')).toHaveText('Les marines');
+  await expect(section.locator('p')).toHaveText('La mer, puis la terre.');
+  await expect(section.locator('li')).toHaveText(['Marine', 'Nature morte', 'Paysage']);
+
+  // Retirer la salle de ses œuvres les range en réserve : elles quittent le parcours, qui, vide, est retiré.
+  // « Annuler » remet la salle, ses œuvres et le parcours.
+  await page.goto(`/editeur.html?m=${id}`);
+  await tab('Salles');
+  await page.locator('#room-remove').click();
+  await page.locator('dialog.confirm button.accept').click();
+  await expect(page.locator('#notice')).toContainText('Le parcours « Les marines », vide désormais, est retiré.');
+  await saved(page);
+  expect(onDisk(id).rooms).toHaveLength(2);
+  expect(tours()).toEqual([]);
+  await page.locator('#undo').click();
+  await saved(page);
+  expect(onDisk(id).rooms).toHaveLength(3);
+  expect(tours()[0].stops).toEqual(['marine', 'nature-morte', 'paysage']);
+
+  // Retirer ses œuvres une à une : la dernière emporte le parcours, après confirmation.
+  await tab('Parcours');
+  await page.locator('#tours-list .work-title').click();
+  await page.getByRole('button', { name: 'Retirer « Marine » du parcours' }).click();
+  await page.getByRole('button', { name: 'Retirer « Nature morte » du parcours' }).click();
+  await expect(stops).toHaveText(['Paysage']);
+  await page.getByRole('button', { name: 'Retirer « Paysage » du parcours' }).click();
+  await expect(page.locator('dialog.confirm')).toContainText('Retirer sa dernière œuvre supprime le parcours « Les marines ». Continuer ?');
+  await page.locator('dialog.confirm button.accept').click();
+  await expect(page.locator('#tours-empty')).toBeVisible();
+  await saved(page);
+  expect(tours()).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('poser des détails sur la photo d’une œuvre, les déplacer ; ils suivent le recadrage', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await withoutPreview(page);
+  const { id } = await create(page, 'une-salle');
+  await page.setInputFiles('#photos', [file('marine.webp')]);
+  await expect(page.locator('.work')).toHaveCount(1);
+  await saved(page);
+  const art = () => onDisk(id).rooms[0].artworks[0];
+  const details = () => art().details as { at: [number, number] }[];
+  await page.locator('.work-title').click();
+
+  // Un clic sur la photo pose un détail à cet endroit, et mène à son titre.
+  const photo = page.locator('#detail-stage img');
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const spot = async (x: number, y: number) => {
+    const b = (await photo.boundingBox())!;
+    return { x: b.x + b.width * x, y: b.y + b.height * y };
+  };
+  // La photo est plus bas dans la fiche : on la fait venir à l'écran avant de cliquer dessus.
+  await photo.scrollIntoViewIfNeeded();
+  let p = await spot(0.25, 0.2);
+  await page.mouse.click(p.x, p.y);
+  await expect(page.locator('#detail-1 input')).toBeFocused();
+  await page.keyboard.type('Le phare');
+  await page.locator('#detail-1 textarea').fill('Sa lumière guide les bateaux.');
+  // Un deuxième, au centre de la photo, par le bouton.
+  await page.locator('#detail-add').click();
+  await expect(page.locator('.detail-dot')).toHaveCount(2);
+  await expect(page.locator('#detail-2 input')).toBeFocused();
+  await page.keyboard.type('La vague');
+  await page.locator('#detail-2 textarea').fill('Elle se brise sur les rochers.');
+  await saved(page);
+  expect(art().details).toEqual([
+    { at: [expect.closeTo(0.25, 1), expect.closeTo(0.2, 1)], title: { fr: 'Le phare' }, text: { fr: 'Sa lumière guide les bateaux.' } },
+    { at: [0.5, 0.5], title: { fr: 'La vague' }, text: { fr: 'Elle se brise sur les rochers.' } },
+  ]);
+
+  // Au clavier, les flèches déplacent un point ; avec Maj., cinq fois plus loin.
+  await page.locator('#detail-dot-2').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#detail-dot-2')).toBeFocused();
+  // À la souris, on fait glisser un point.
+  await photo.scrollIntoViewIfNeeded();
+  const dot = (await page.locator('#detail-dot-1').boundingBox())!;
+  p = await spot(0.7, 0.3);
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(p.x, p.y, { steps: 6 });
+  await page.mouse.up();
+  await saved(page);
+  expect(details().map((d) => d.at)).toEqual([
+    [expect.closeTo(0.7, 1), expect.closeTo(0.3, 1)],
+    [expect.closeTo(0.55, 3), expect.closeTo(0.51, 3)],
+  ]);
+  const before = details().map((d) => d.at);
+
+  // Recadrée, la photo garde ses détails au même endroit de l'œuvre ; celui qui sort du cadre revient près du bord.
+  await page.locator('#crop-open').click();
+  await expect.poll(() => page.locator('#crop-img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
+  const box = (await page.locator('#crop-box').boundingBox())!;
+  const image = (await page.locator('#crop-img').boundingBox())!;
+  await page.mouse.move(box.x + box.width, box.y + box.height);
+  await page.mouse.down();
+  await page.mouse.move(image.x + image.width * 0.8, image.y + image.height * 0.45, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('#crop-apply').click();
+  await expect(page.locator('#notice')).toContainText('1 détail sort du nouveau cadre : il est posé près du bord, à replacer.');
+  await saved(page);
+  // L'éditeur retient la partie gardée de la photo d'origine : c'est ce qui lui permet de suivre les détails.
+  const [cx, cy, cw, ch] = art().image.crop as number[];
+  expect(cx).toBeCloseTo(0.04, 2);
+  expect(cw).toBeCloseTo(0.76, 1);
+  expect(details().map((d) => d.at)).toEqual([
+    [expect.closeTo((before[0][0] - cx) / cw, 2), expect.closeTo((before[0][1] - cy) / ch, 2)],
+    [expect.closeTo((before[1][0] - cx) / cw, 2), 0.97],
+  ]);
+  // Toute la photo de nouveau : le détail resté dans le cadre retrouve sa place d'origine.
+  await page.locator('#crop-open').click();
+  await page.locator('#crop-full').click();
+  await expect(page.locator('#notice')).toContainText('Les détails ont suivi le recadrage.');
+  await saved(page);
+  expect(art().image.crop).toBeUndefined();
+  expect(details()[0].at).toEqual([expect.closeTo(before[0][0], 2), expect.closeTo(before[0][1], 2)]);
+
+  // Retirer les deux : l'œuvre n'en garde pas la liste vide. « Annuler » rend le dernier retiré.
+  await page.locator('#detail-remove-2').click();
+  await expect(page.locator('.detail-dot')).toHaveCount(1);
+  await page.locator('#detail-remove-1').click();
+  await expect(page.locator('.detail-dot')).toHaveCount(0);
+  await saved(page);
+  expect(art().details).toBeUndefined();
+  await page.locator('#undo').click();
+  await saved(page);
+  expect(art().details).toHaveLength(1);
+
+  // La visite le montre : la vue simplifiée le lit à la suite du commentaire.
+  await page.goto(`/?m=${id}&accueil=non&vue=simple`);
+  await page.waitForSelector('body.ready');
+  await expect(page.locator('.details li')).toHaveText(['Le phare : Sa lumière guide les bateaux.']);
+  expect(errors).toEqual([]);
+});
