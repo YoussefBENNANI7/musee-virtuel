@@ -79,6 +79,11 @@ interface ArtworkBase {
   credit?: L10n;
   /** Adresse de la notice de l'œuvre sur le site du musée qui la conserve. */
   link?: string;
+  /**
+   * Nom du fichier de la photo déposée dans l'éditeur (« IMG_1234.jpg »). Un tableau d'œuvres
+   * importé reconnaît ainsi l'œuvre, et la complète au lieu d'en créer une seconde. Le moteur ne s'en sert pas.
+   */
+  file?: string;
 }
 
 export interface PaintingConfig extends ArtworkBase {

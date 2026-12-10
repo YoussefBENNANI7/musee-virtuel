@@ -11,6 +11,7 @@ import type { LumiereState } from '../engine/lumiere';
 import type { ArtworkConfig, L10n, MuseumConfig, PaintingConfig, RoomConfig, StyleId, WallId } from '../engine/types';
 import { validateMuseum, type Issue } from '../engine/validate';
 import * as api from './api';
+import { applyImport, baseName, isPhoto, planImport, tableFor, type ImportPlan, type ImportReport } from './import';
 import { allWorks, createMuseum, hangIn, newPainting, newWorkId, rehang, removeWork, shift, toReserve } from './modele';
 import { drawPlan, num, type AddHandle } from './plan';
 import {
@@ -40,6 +41,7 @@ import {
   type DoorShape,
   type PlanChange,
 } from './salles';
+import { TableError, isTable, readTable, writeWorkbook, type Sheet } from './tableur';
 
 /*
  * Éditeur de musée : il crée et modifie un musée sans que personne ne touche au fichier de
@@ -224,7 +226,7 @@ async function save() {
 }
 // Fermer la page pendant qu'une modification attend d'être enregistrée : le navigateur demande confirmation.
 window.addEventListener('beforeunload', (e) => {
-  if (saveTimer || saving) e.preventDefault();
+  if (saveTimer || saving || pending?.running) e.preventDefault();
 });
 function scheduleSave() {
   if (guarded()) return void confirmProtectedEdit();
@@ -324,6 +326,7 @@ $('undo').addEventListener('click', () => {
   const last = undoStack.pop();
   if (!last) return;
   museum = JSON.parse(last);
+  lastReport = null;
   $('undo').hidden = undoStack.length === 0;
   if (editing && !allWorks(museum).some((a) => a.id === editing)) editing = null;
   check();
@@ -401,7 +404,9 @@ let shownView = '';
 let listScroll = 0;
 function renderPane() {
   const pane = $('pane');
-  const view = `${tab}:${tab === 'oeuvres' ? (editing ?? '') : ''}`;
+  // Un import préparé occupe l'onglet Œuvres ; une fiche ouverte depuis le contrôle passe devant lui.
+  const importing = tab === 'oeuvres' && pending !== null && !editing;
+  const view = `${tab}:${tab === 'oeuvres' ? (importing ? '#import' : (editing ?? '')) : ''}`;
   const scroll = pane.scrollTop;
   // Le champ, le bouton ou la salle du plan qui avait la main la retrouve dans la vue redessinée.
   const active = document.activeElement;
@@ -411,7 +416,7 @@ function renderPane() {
   if (tab === 'musee') fill(pane, museumPane());
   else if (tab === 'salles') fill(pane, roomsPane());
   else if (tab === 'controle') fill(pane, checkPane());
-  else fill(pane, editing ? workForm() : worksPane());
+  else fill(pane, importing ? importPane() : editing ? workForm() : worksPane());
   // Même vue redessinée : on ne bouge pas. Autre vue : elle s'ouvre en haut.
   pane.scrollTop = view === shownView ? scroll : view === 'oeuvres:' ? listScroll : 0;
   shownView = view;
@@ -1176,23 +1181,13 @@ function worksPane(): Child[] {
   const reserve = museum.reserve ?? [];
 
   const picker = h('input', { type: 'file', accept: 'image/*,.heic,.heif', multiple: true, hidden: true, id: 'photos', onchange: (e: Event) => addPhotos([...((e.target as HTMLInputElement).files ?? [])]) });
-  const drop = h('div', { class: 'drop', id: 'drop' },
+  const drop = dropTarget(h('div', { class: 'drop', id: 'drop' },
     h('strong', {}, 'Déposez ici les photos des œuvres'),
     h('span', {}, 'ou'),
     h('button', { type: 'button', class: 'primary', onclick: () => picker.click() }, 'Choisir des photos'),
     h('small', {}, 'Chaque photo devient une œuvre, accrochée sur le mur le plus libre de cette salle.'),
     picker,
-  );
-  drop.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    drop.classList.add('over');
-  });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => {
-    e.preventDefault();
-    drop.classList.remove('over');
-    addPhotos([...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)));
-  });
+  ), received);
 
   const walls = WALLS.map((wall) => {
     const hung = paintings.filter((a) => a.wall === wall);
@@ -1225,6 +1220,7 @@ function worksPane(): Child[] {
   });
 
   return [
+    importReportBox(),
     h('div', { class: 'room-pick' },
       h('label', { class: 'field' },
         h('span', {}, 'Salle'),
@@ -1250,6 +1246,7 @@ function worksPane(): Child[] {
             },
           }, 'Passer cette salle en accrochage automatique'),
         ),
+    importCard(),
     ...(r.autoHang ? walls : [h('ul', { class: 'works' }, ...paintings.map((art) => workRow(art, [h('span', { class: 'muted' }, WALL_NAMES[art.wall])])))]),
     others.length ? h('section', { class: 'wall' }, h('h3', {}, 'Sculptures'), h('ul', { class: 'works' }, ...others.map((art) => workRow(art, [])))) : null,
     h('section', { class: 'wall reserve' },
@@ -1284,6 +1281,7 @@ function worksPane(): Child[] {
 
 /** Dépose des photos : chacune devient une œuvre de la salle affichée. */
 async function addPhotos(files: File[]) {
+  if (pending?.running) return notify('Un import est en cours : attendez qu’il soit fini pour déposer d’autres photos.');
   if (files.length === 0 || !(await mayEdit())) return;
   const r = room();
   let added = 0;
@@ -1295,6 +1293,8 @@ async function addPhotos(files: File[]) {
       const id = newWorkId(museum, file.name);
       const image = await api.uploadImage(museum.id, id, file);
       const art = newPainting(museum, file.name, image, id);
+      // Le nom de la photo relie l'œuvre à sa ligne, si un tableau d'œuvres est importé ensuite.
+      art.file = file.name;
       if (hangIn(museum, r, art)) added++;
       else {
         toReserve(museum, art);
@@ -1312,6 +1312,370 @@ async function addPhotos(files: File[]) {
   // L'aperçu se place devant la dernière œuvre accrochée, pour voir tout de suite le résultat.
   const last = r.artworks.at(-1);
   if (added && last) focusPreview({ art: last.id });
+}
+
+// --- Onglet Œuvres : importer d'un coup un dossier de photos et son tableau -------------------------------------
+const TABLE_ACCEPT = '.xlsx,.xlsm,.xls,.csv,.tsv,.numbers,.ods';
+/** Fichiers lus au plus dans un dossier déposé, et profondeur des sous-dossiers parcourus. */
+const MAX_FILES = 2000;
+const MAX_DEPTH = 4;
+
+/** Import préparé : les fichiers choisis et ce que l'import en fera, montré avant d'importer. */
+interface Pending {
+  photos: File[];
+  table: { name: string; sheets: Sheet[] } | null;
+  /** Autres tableaux du dossier : seul le plus récent est lu. */
+  skipped: string[];
+  /** Salle des œuvres dont la ligne ne dit pas la salle ('' : la réserve). */
+  fallbackRoom: string;
+  /** Les photos qu'aucune ligne ne nomme deviennent aussi des œuvres. */
+  withExtras: boolean;
+  plan: ImportPlan | null;
+  /** Le tableau n'a pas pu être lu, ou n'a pas de ligne de titres reconnue. */
+  error: string | null;
+  running: boolean;
+}
+let pending: Pending | null = null;
+/** Bilan du dernier import, en haut de la liste des œuvres jusqu'à ce qu'on le ferme. */
+let lastReport: (ImportReport & { uploads: string[] }) | null = null;
+/** Chemin, dans le dossier déposé, de chaque fichier lu par droppedFiles. */
+const paths = new WeakMap<File, string>();
+const pathOf = (file: File) => paths.get(file) || file.webkitRelativePath || file.name;
+const quoted = (names: string[], max: number) =>
+  names.slice(0, max).map((n) => `« ${n} »`).join(', ') + (names.length > max ? ` et ${names.length - max} autres` : '');
+
+/** Fait d'un bloc une zone où déposer des fichiers ou des dossiers. */
+function dropTarget<T extends HTMLElement>(node: T, onFiles: (files: File[]) => void): T {
+  node.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    node.classList.add('over');
+  });
+  node.addEventListener('dragleave', (e) => {
+    if (!node.contains(e.relatedTarget as Node | null)) node.classList.remove('over');
+  });
+  node.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    node.classList.remove('over');
+    if (e.dataTransfer) void droppedFiles(e.dataTransfer).then(onFiles);
+  });
+  return node;
+}
+
+const readBatch = (reader: FileSystemDirectoryReader) => new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+const readFile = (entry: FileSystemFileEntry) => new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+
+/** Fichiers d'un dépôt, en descendant dans les dossiers déposés. */
+async function droppedFiles(data: DataTransfer): Promise<File[]> {
+  // Le contenu d'un dépôt se lit pendant l'événement même : après, le navigateur l'oublie.
+  const entries = [...data.items].map((item) => (item.kind === 'file' ? item.webkitGetAsEntry() : null)).filter((e): e is FileSystemEntry => e !== null);
+  const loose = [...data.files];
+  if (!entries.some((e) => e.isDirectory)) return loose;
+  const files: File[] = [];
+  const visit = async (entry: FileSystemEntry, depth: number): Promise<void> => {
+    if (files.length >= MAX_FILES) return;
+    if (entry.isFile) {
+      try {
+        const file = await readFile(entry as FileSystemFileEntry);
+        paths.set(file, entry.fullPath.replace(/^\/+/, ''));
+        files.push(file);
+      } catch {
+        // Fichier illisible (droits, lien cassé) : on passe au suivant.
+      }
+    } else if (entry.isDirectory && depth < MAX_DEPTH) {
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      // Le contenu d'un dossier arrive par paquets : on lit jusqu'au paquet vide.
+      for (let batch = await readBatch(reader).catch(() => []); batch.length; batch = await readBatch(reader).catch(() => [])) {
+        for (const child of batch) await visit(child, depth + 1);
+      }
+    }
+  };
+  for (const entry of entries) await visit(entry, 0);
+  if (files.length >= MAX_FILES) notify(`Ce dossier contient plus de ${MAX_FILES} fichiers : seuls les ${MAX_FILES} premiers sont lus.`);
+  return files;
+}
+
+/** Dépôt sur le cadre des photos : avec un tableau, c'est un import ; sans tableau, les photos s'accrochent dans la salle. */
+function received(files: File[]) {
+  if (files.some((f) => isTable(pathOf(f)))) return void startImport(files);
+  const photos = files.filter((f) => !baseName(pathOf(f)).startsWith('.') && (isPhoto(pathOf(f)) || f.type.startsWith('image/')));
+  if (photos.length) return void addPhotos(photos);
+  if (files.length) notify('Rien à ajouter : déposez des photos (JPEG, PNG, HEIC…), ou un dossier qui contient les photos et leur tableau.');
+}
+
+/** Salle des œuvres dont la ligne ne dit pas la salle : celle qui est affichée, si l'éditeur y accroche lui-même. */
+function defaultImportRoom(): string {
+  const shown = room();
+  return shown?.autoHang ? shown.id : (museum.rooms.find((r) => r.autoHang)?.id ?? '');
+}
+
+/** Prépare un import : un nouveau tableau, ou de nouvelles photos, remplacent ceux choisis avant. */
+async function startImport(files: File[]) {
+  if (pending?.running) return notify('Un import est déjà en cours.');
+  const tables = files.filter((f) => isTable(pathOf(f))).sort((a, b) => b.lastModified - a.lastModified);
+  const photos = files.filter((f) => isPhoto(pathOf(f)));
+  if (tables.length === 0 && photos.length === 0) {
+    return notify('Ni photo ni tableau dans ce choix : choisissez le dossier qui contient les photos des œuvres et leur tableau (Excel ou CSV).');
+  }
+  const next: Pending = {
+    photos: photos.length ? photos : (pending?.photos ?? []),
+    table: tables.length ? null : (pending?.table ?? null),
+    skipped: tables.length ? tables.slice(1).map((f) => baseName(pathOf(f))) : (pending?.skipped ?? []),
+    fallbackRoom: pending?.fallbackRoom ?? defaultImportRoom(),
+    withExtras: pending?.withExtras ?? false,
+    plan: null,
+    error: tables.length ? null : (pending?.error ?? null),
+    running: false,
+  };
+  const table = tables[0];
+  if (table) {
+    try {
+      next.table = { name: baseName(pathOf(table)), sheets: await readTable(table.name, new Uint8Array(await table.arrayBuffer())) };
+    } catch (error) {
+      next.error = error instanceof TableError ? error.message : `« ${table.name} » n’a pas pu être lu (${(error as Error).message}).`;
+    }
+  }
+  pending = next;
+  lastReport = null;
+  tab = 'oeuvres';
+  editing = null;
+  renderTabs();
+  renderPane();
+  $('pane').scrollTop = 0;
+  $('import-title')?.focus({ preventScroll: true });
+}
+
+/** Refait le plan de l'import avec le musée tel qu'il est : il a pu changer depuis le choix des fichiers. */
+function replan() {
+  const p = pending;
+  if (!p?.table) return;
+  try {
+    p.plan = planImport(museum, { table: p.table.name, sheets: p.table.sheets, photos: p.photos.map(pathOf), fallbackRoom: p.fallbackRoom, withExtras: p.withExtras });
+    p.error = null;
+  } catch (error) {
+    p.plan = null;
+    p.error = (error as Error).message;
+  }
+}
+
+/** Les boutons qui ouvrent le choix d'un dossier ou d'un tableau. */
+function importPickers(suffix: string) {
+  const pick = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    if (files.length) void startImport(files);
+  };
+  const folder = h('input', { type: 'file', id: `import-folder-${suffix}`, hidden: true, multiple: true, webkitdirectory: true, onchange: pick });
+  const table = h('input', { type: 'file', id: `import-table-${suffix}`, hidden: true, accept: TABLE_ACCEPT, onchange: pick });
+  return { folder, table, inputs: [folder, table] };
+}
+
+/** La carte de l'onglet Œuvres qui mène à l'import. */
+function importCard(): Child {
+  const { folder, table, inputs } = importPickers('input');
+  return dropTarget(h('section', { class: 'card import-card', id: 'import' },
+    h('h3', {}, 'Importer d’un coup'),
+    h('p', { class: 'muted' }, 'Un dossier avec les photos des œuvres et un tableau Excel : une ligne par œuvre, avec le nom de sa photo, son titre, son artiste, sa date, son commentaire et sa salle. Toutes les œuvres sont créées, remplies et accrochées en une fois.'),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'primary', id: 'import-folder', onclick: () => folder.click() }, 'Choisir le dossier'),
+      h('button', { type: 'button', id: 'import-table', onclick: () => table.click() }, 'Choisir le tableau seul'),
+      h('button', { type: 'button', id: 'import-model', onclick: downloadTable }, 'Télécharger le tableau à remplir'),
+    ),
+    h('small', { class: 'hint' }, 'Le tableau seul suffit pour compléter les œuvres déjà dans le musée. On peut aussi déposer le dossier sur cette carte.'),
+    ...inputs,
+  ), (files) => void startImport(files));
+}
+
+/** Télécharge le tableau à remplir : une ligne par œuvre déjà dans le musée, la liste des salles et le mode d'emploi. */
+function downloadTable() {
+  const name = `oeuvres-${museum.id}.xlsx`;
+  const url = URL.createObjectURL(new Blob([writeWorkbook(tableFor(museum))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const link = h('a', { href: url, download: name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  notify(`« ${name} » est dans vos Téléchargements. Son mode d’emploi est dans sa troisième feuille.`);
+}
+
+/** Ce que l'import fera, à relire avant d'importer. */
+function importPane(): Child[] {
+  const p = pending!;
+  if (!p.running) replan();
+  const plan = p.plan;
+  const { folder, table, inputs } = importPickers('again');
+  const head: Child[] = [
+    h('h2', { id: 'import-title', tabindex: -1 }, 'Importer d’un coup'),
+    h('p', { class: 'muted', id: 'import-sources' },
+      [
+        p.table ? `Tableau : ${p.table.name}` : 'Aucun tableau',
+        p.photos.length ? plural(p.photos.length, 'photo', 'photos') : 'aucune photo',
+        p.skipped.length ? `${plural(p.skipped.length, 'autre tableau laissé', 'autres tableaux laissés')} de côté : ${quoted(p.skipped, 3)}` : '',
+      ].filter(Boolean).join(' · '),
+    ),
+  ];
+  const zone = (...children: Child[]) => dropTarget(h('div', { class: 'import-zone' }, ...head, ...children, ...inputs), (files) => void startImport(files));
+  if (p.running) {
+    return [zone(h('div', { class: 'callout', id: 'import-progress' }, h('strong', {}, 'Import en cours : gardez cette page ouverte.'), h('p', { id: 'import-step' }, 'Préparation…')))];
+  }
+  const cancel = h('button', { type: 'button', id: 'import-cancel', onclick: () => ((pending = null), renderPane()) }, 'Annuler');
+  const chooseTable = h('button', { type: 'button', id: 'import-choose-table', onclick: () => table.click() }, p.table ? 'Choisir un autre tableau' : 'Choisir le tableau');
+  const chooseFolder = h('button', { type: 'button', id: 'import-choose-folder', onclick: () => folder.click() }, p.photos.length ? 'Choisir un autre dossier' : 'Choisir le dossier des photos');
+
+  if (!plan) {
+    // Pas de tableau lisible : on dit pourquoi ; des photos seules peuvent s'ajouter telles quelles.
+    const target = museum.rooms.find((r) => r.id === defaultImportRoom());
+    return [zone(
+      h('div', { class: p.error ? 'callout error' : 'callout', id: 'import-error' },
+        h('p', {}, p.error ?? `Le dossier ne contient pas de tableau (Excel ou CSV), seulement ${plural(p.photos.length, 'photo', 'photos')}.`),
+        p.error ? null : h('p', {}, 'Choisissez le tableau qui les décrit. Ou ajoutez les photos telles quelles : chacune deviendra une œuvre à compléter.'),
+      ),
+      h('div', { class: 'row end' },
+        cancel,
+        chooseTable,
+        !p.error && p.photos.length && target
+          ? h('button', {
+              type: 'button',
+              id: 'import-photos-only',
+              onclick: () => {
+                const photos = p.photos;
+                pending = null;
+                roomId = target.id;
+                void addPhotos(photos);
+              },
+            }, `Ajouter les photos dans « ${text(target.name)} »`)
+          : null,
+      ),
+    )];
+  }
+
+  const created = plan.works.filter((w) => w.kind === 'new');
+  const updated = plan.works.filter((w) => w.kind === 'update');
+  const moving = updated.filter((w) => w.room).length;
+  const where = new Map<string, number>();
+  for (const w of created) {
+    const target = museum.rooms.find((r) => r.id === w.room);
+    const key = target ? `dans « ${text(target.name)} »` : 'en réserve';
+    where.set(key, (where.get(key) ?? 0) + 1);
+  }
+  const autoRooms = museum.rooms.filter((r) => r.autoHang);
+  const shown = 40;
+  return [zone(
+    h('ul', { class: 'import-counts', id: 'import-counts' },
+      created.length ? h('li', {}, h('strong', {}, plural(created.length, 'œuvre sera créée', 'œuvres seront créées')), ` : ${[...where].map(([key, n]) => `${n} ${key}`).join(', ')}.`) : null,
+      updated.length ? h('li', {}, h('strong', {}, plural(updated.length, 'œuvre déjà dans le musée sera complétée', 'œuvres déjà dans le musée seront complétées')), moving ? ` (${plural(moving, 'change', 'changent')} de salle).` : '.') : null,
+      plan.unchanged ? h('li', { class: 'muted' }, `${plural(plan.unchanged, 'ligne ne change rien : son œuvre est déjà à jour', 'lignes ne changent rien : leurs œuvres sont déjà à jour')}.`) : null,
+      plan.works.length === 0 ? h('li', {}, 'Rien à importer : aucune ligne n’apporte d’œuvre nouvelle ni de changement.') : null,
+    ),
+    plan.fallbackCount
+      ? h('label', { class: 'field' },
+          h('span', {}, `${plan.fallbackCount > 1 ? `Les ${plan.fallbackCount} œuvres` : 'L’œuvre'} sans salle dans le tableau ${plan.fallbackCount > 1 ? 'vont' : 'va'} :`),
+          h('select', {
+            id: 'import-room',
+            onchange: (e: Event) => {
+              p.fallbackRoom = (e.target as HTMLSelectElement).value;
+              renderPane();
+            },
+          },
+            ...autoRooms.map((r) => h('option', { value: r.id, selected: r.id === plan.fallbackRoom }, `dans « ${text(r.name)} »`)),
+            h('option', { value: '', selected: plan.fallbackRoom === '' }, 'en réserve, à accrocher plus tard'),
+          ),
+        )
+      : null,
+    plan.problems.length
+      ? h('section', { class: 'callout', id: 'import-problems' },
+          h('h3', {}, `À vérifier : ${plural(plan.problems.length, 'remarque', 'remarques')}`),
+          h('ul', { class: 'import-list' }, ...plan.problems.slice(0, shown).map((x) => h('li', {}, x.text))),
+          plan.problems.length > shown ? h('p', { class: 'muted' }, `… et ${plan.problems.length - shown} autres.`) : null,
+          h('p', { class: 'muted' }, 'Corrigez le tableau, enregistrez-le et choisissez-le de nouveau. Ou importez tel quel : ces lignes seront traitées comme indiqué.'),
+        )
+      : null,
+    plan.extras.length
+      ? h('section', { class: 'import-extras', id: 'import-extras' },
+          h('p', {}, `${plural(plan.extras.length, 'photo du dossier n’est nommée', 'photos du dossier ne sont nommées')} dans aucune ligne : ${quoted(plan.extras.map(baseName), 8)}.`),
+          h('label', { class: 'check' },
+            h('input', {
+              type: 'checkbox',
+              id: 'import-extras-add',
+              checked: p.withExtras,
+              onchange: (e: Event) => {
+                p.withExtras = (e.target as HTMLInputElement).checked;
+                renderPane();
+              },
+            }),
+            h('span', {}, plan.extras.length > 1 ? 'Les ajouter aussi, comme œuvres à compléter' : 'L’ajouter aussi, comme œuvre à compléter'),
+          ),
+        )
+      : null,
+    plan.ignored.length ? h('p', { class: 'muted', id: 'import-ignored' }, `Colonnes non lues : ${plan.ignored.join(', ')}.`) : null,
+    h('div', { class: 'row end' },
+      cancel,
+      chooseTable,
+      chooseFolder,
+      h('button', { type: 'button', class: 'primary', id: 'import-run', disabled: plan.works.length === 0, onclick: () => void runImport() },
+        plan.works.length ? `Importer ${plural(plan.works.length, 'œuvre', 'œuvres')}` : 'Rien à importer'),
+    ),
+  )];
+}
+
+/** Envoie les photos des œuvres nouvelles, puis fait d'un coup tout ce que le plan prévoit. */
+async function runImport() {
+  const p = pending;
+  if (!p || p.running || !(await mayEdit())) return;
+  replan();
+  const plan = p.plan;
+  if (!plan || pending !== p || plan.works.length === 0) return renderPane();
+  const files = new Map(p.photos.map((f) => [pathOf(f), f]));
+  const fresh = plan.works.filter((w) => w.kind === 'new');
+  p.running = true;
+  renderPane();
+  const images = new Map<string, api.StoredImage>();
+  const uploads: string[] = [];
+  for (const [i, work] of fresh.entries()) {
+    const step = `Envoi des photos : ${i + 1} sur ${fresh.length}`;
+    status(`${step}…`, 'busy');
+    const shownStep = document.getElementById('import-step');
+    if (shownStep) shownStep.textContent = step;
+    const file = files.get(work.photo ?? '');
+    if (!file) continue;
+    try {
+      images.set(work.id, await api.uploadImage(museum.id, work.id, file));
+    } catch (error) {
+      const message = (error as Error).message;
+      uploads.push(message.includes(file.name) ? message : `« ${file.name} » : ${message}`);
+    }
+  }
+  let report: ImportReport = { created: [], updated: [], reserved: [], notes: [], failed: [] };
+  commit(() => (report = applyImport(museum, plan, images)), false);
+  pending = null;
+  lastReport = { ...report, uploads };
+  // La liste s'ouvre sur la salle de la dernière œuvre accrochée, et l'aperçu se place devant elle.
+  const hung = fresh.filter((w) => images.has(w.id) && museum.rooms.some((r) => r.artworks.some((a) => a.id === w.id))).at(-1);
+  const home = hung && museum.rooms.find((r) => r.artworks.some((a) => a.id === hung.id));
+  if (home) roomId = home.id;
+  renderPane();
+  $('pane').scrollTop = 0;
+  await save();
+  if (hung) focusPreview({ art: hung.id });
+}
+
+/** Bilan du dernier import, en haut de la liste des œuvres. */
+function importReportBox(): Child {
+  const r = lastReport;
+  if (!r) return null;
+  const done = [
+    r.created.length ? `${plural(r.created.length, 'œuvre créée', 'œuvres créées')}${r.reserved.length ? `, dont ${r.reserved.length} en réserve` : ''}` : '',
+    r.updated.length ? plural(r.updated.length, 'œuvre complétée', 'œuvres complétées') : '',
+  ].filter(Boolean);
+  const notes = [...r.uploads.map((u) => `Photo non envoyée, l’œuvre n’est pas créée : ${u}`), ...r.notes];
+  return h('section', { class: `callout ${r.uploads.length ? 'error' : 'ok'}`, id: 'import-report' },
+    h('strong', {}, `Import terminé : ${done.join(' ; ') || 'rien n’a changé'}.`),
+    r.reserved.length ? h('p', {}, `En réserve, en bas de la liste : ${quoted(r.reserved, 6)}. ${r.reserved.length > 1 ? 'Accrochez-les' : 'Accrochez-la'} depuis la réserve, dans la salle de votre choix.`) : null,
+    notes.length ? h('ul', { class: 'import-list' }, ...notes.slice(0, 30).map((t) => h('li', {}, t))) : null,
+    notes.length > 30 ? h('p', { class: 'muted' }, `… et ${notes.length - 30} autres remarques.`) : null,
+    h('button', { type: 'button', id: 'import-report-close', onclick: () => ((lastReport = null), renderPane()) }, 'Fermer'),
+  );
 }
 
 // --- Onglet Œuvres : la fiche d'une œuvre ------------------------------------------------------
@@ -1398,6 +1762,7 @@ function workForm(): Child[] {
           ),
         )
       : h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => focusPreview({ art: art.id }) }, 'Voir dans le musée')),
+    art.file ? h('p', { class: 'muted', id: 'work-file' }, `Photo déposée : ${art.file}. C’est ce nom qu’on écrit dans la colonne « Photo » d’un tableau d’œuvres.`) : null,
     backBlock,
     ...l10nFields('Titre', art.title, { placeholder: 'Titre de l’œuvre' }, () => {
       touched();

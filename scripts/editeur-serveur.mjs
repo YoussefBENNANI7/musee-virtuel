@@ -500,10 +500,35 @@ export function editorService({ dir = MUSEUMS_DIR } = {}) {
        * l'éditeur le demandait donc trop tôt et affichait « Ce musée est introuvable » ; une photo tout
        * juste déposée pouvait de même manquer à l'aperçu. Chaque fichier que le service écrit est donc
        * annoncé à Vite aussitôt, avant la réponse. Annoncer un fichier déjà connu ne change rien.
+       *
+       * Vite ne range le fichier parmi ceux qu'il sert qu'après avoir prévenu ses extensions (watchChange),
+       * un passage plus ou moins long selon la charge de l'ordinateur. On attend donc la fin de ce passage,
+       * et non un instant fixe : sinon, sur un ordinateur occupé, une photo tout juste déposée pouvait
+       * encore manquer (vignette vide après un import, essai qui échouait une fois sur trois).
        */
+      let passing = null;
+      for (const environment of Object.values(server.environments ?? {})) {
+        const container = environment.pluginContainer;
+        const watchChange = container?.watchChange?.bind(container);
+        if (!watchChange) continue;
+        container.watchChange = (id, change) => {
+          const done = watchChange(id, change);
+          passing?.push(done);
+          return done;
+        };
+      }
       const announce = async (...files) => {
-        for (const file of files) if (existsSync(file)) server.watcher.emit('add', file);
-        // Vite range aussitôt le fichier parmi ceux qu'il sert : on le laisse finir avant de répondre.
+        const waits = [];
+        for (const file of files) {
+          if (!existsSync(file)) continue;
+          // Vite prévient ses extensions pendant l'annonce même : on recueille ces passages au vol.
+          passing = [];
+          server.watcher.emit('add', file);
+          waits.push(...passing);
+          passing = null;
+        }
+        // Vite attendait ces mêmes passages avant nous : il range le fichier juste avant que l'attente finisse.
+        await Promise.allSettled(waits);
         await new Promise((resolve) => setImmediate(resolve));
       };
       const index = join(dir, 'index.json');

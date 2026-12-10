@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readTable, writeWorkbook } from '../../src/editeur/tableur';
 
 const museums = fileURLToPath(new URL('../../public/museums/', import.meta.url));
 const trash = fileURLToPath(new URL('../../musees-supprimes/', import.meta.url));
@@ -535,4 +538,92 @@ test('une salle modifiée depuis le calcul de sa lumière est signalée, et le c
   await expect(alert).toContainText('Lumière calculée');
   await alert.locator('button', { hasText: 'Fermer' }).click();
   await expect(alert).toBeHidden();
+});
+
+test('importer d’un coup un dossier de photos et son tableau, le reprendre sans rien changer, puis compléter par le tableau seul', async ({ page }) => {
+  await withoutPreview(page);
+  const { id } = await create(page, 'enfilade');
+
+  // Le tableau à remplir se télécharge, avec les colonnes que l'import reconnaît et la liste des salles.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#import-model')]);
+  expect(download.suggestedFilename()).toBe(`oeuvres-${id}.xlsx`);
+  const model = await readTable('modele.xlsx', new Uint8Array(readFileSync(await download.path())));
+  expect(model.map((s) => s.name)).toEqual(['Œuvres', 'Salles', 'Mode d’emploi']);
+  expect(model[0].rows[0].slice(0, 4)).toEqual(['Photo', 'Titre', 'Artiste', 'Date']);
+  expect(model[1].rows.map((r) => r[0])).toEqual(['Première salle', 'Deuxième salle', 'Troisième salle']);
+
+  // Le dossier : trois photos, dont une qu'aucune ligne ne nomme, et le tableau, dont une ligne nomme une photo absente.
+  // Son nom reste sans accent : Playwright envoie mal les dossiers et les fichiers aux noms accentués.
+  const dir = mkdtempSync(join(tmpdir(), 'import-'));
+  const table = (rows: (string | number)[][]) => Buffer.from(writeWorkbook([{ name: 'Œuvres', rows }]));
+  const works = () => Object.fromEntries(onDisk(id).rooms.map((r: any) => [r.id, r.artworks.map((a: any) => a.id)]));
+  const art = (artId: string) => onDisk(id).rooms.flatMap((r: any) => r.artworks).find((a: any) => a.id === artId);
+  try {
+    for (const name of ['marine.webp', 'IMG_2041.webp', 'en-plus.webp']) writeFileSync(join(dir, name), photo);
+    writeFileSync(join(dir, 'oeuvres.xlsx'), table([
+      ['Photo', 'Titre', 'Artiste', 'Date', 'Hauteur (cm)', 'Commentaire', 'Salle', 'Prix'],
+      ['marine.webp', 'Marine au couchant', 'Anonyme', 'vers 1900', 120, 'Une mer calme, peu avant la nuit.', 'Deuxième salle', '300'],
+      ['IMG_2041.webp', 'Portrait de famille', 'Atelier inconnu', '1925', '', '', '', ''],
+      ['absente.jpg', 'Œuvre absente', '', '', '', '', 'Troisième salle', ''],
+    ]));
+    await page.setInputFiles('#import-folder-input', dir);
+
+    // Avant d'importer, le résumé : ce qui sera créé et où, ce qui ne va pas, la photo en plus, la colonne non lue.
+    await expect(page.locator('#import-sources')).toHaveText('Tableau : oeuvres.xlsx · 3 photos');
+    await expect(page.locator('#import-counts')).toHaveText('2 œuvres seront créées : 1 dans « Deuxième salle », 1 dans « Première salle ».');
+    await expect(page.locator('#import-problems li')).toHaveText(['Ligne 4 : la photo « absente.jpg » n’est pas dans le dossier ; la ligne est laissée de côté.']);
+    await expect(page.locator('#import-extras')).toContainText('1 photo du dossier n’est nommée dans aucune ligne : « en-plus.webp ».');
+    await expect(page.locator('#import-ignored')).toHaveText('Colonnes non lues : « Prix ».');
+    await page.check('#import-extras-add');
+    await expect(page.locator('#import-run')).toHaveText('Importer 3 œuvres');
+    await page.click('#import-run');
+    await expect(page.locator('#import-report')).toContainText('Import terminé : 3 œuvres créées.');
+    await saved(page);
+    // La ligne sans salle va dans la salle affichée ; la photo en plus aussi.
+    expect(works()).toEqual({ 'salle-1': ['portrait-de-famille', 'en-plus'], 'salle-2': ['marine-au-couchant'], 'salle-3': [] });
+    expect(art('marine-au-couchant')).toMatchObject({
+      file: 'marine.webp',
+      title: { fr: 'Marine au couchant' },
+      artist: 'Anonyme',
+      year: 'vers 1900',
+      description: { fr: 'Une mer calme, peu avant la nuit.' },
+      height: 1.2,
+      width: 0.8,
+    });
+    expect(art('portrait-de-famille')).toMatchObject({ file: 'IMG_2041.webp', artist: 'Atelier inconnu', year: '1925' });
+    // La fiche dit le nom de la photo, celui qu'on écrit dans le tableau.
+    await page.locator('#import-report-close').click();
+    await page.locator('.work-title', { hasText: 'Portrait de famille' }).click();
+    await expect(page.locator('#work-file')).toContainText('Photo déposée : IMG_2041.webp');
+    await page.locator('.back').click();
+
+    // Le même dossier, choisi de nouveau, ne change rien : rien n'est créé deux fois.
+    await page.setInputFiles('#import-folder-input', dir);
+    await expect(page.locator('#import-counts')).toContainText('2 lignes ne changent rien : leurs œuvres sont déjà à jour.');
+    await expect(page.locator('#import-run')).toBeDisabled();
+    await page.click('#import-cancel');
+    await expect(page.locator('#import')).toBeVisible();
+
+    // Le tableau seul complète une œuvre déjà dans le musée, reconnue par sa photo, et la change de salle.
+    await page.setInputFiles('#import-table-input', {
+      name: 'oeuvres.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: table([['Photo', 'Titre', 'Salle'], ['IMG_2041.webp', 'Portrait de famille, 1925', 'Troisième salle']]),
+    });
+    await expect(page.locator('#import-sources')).toHaveText('Tableau : oeuvres.xlsx · aucune photo');
+    await expect(page.locator('#import-counts')).toHaveText('1 œuvre déjà dans le musée sera complétée (1 change de salle).');
+    await page.click('#import-run');
+    await expect(page.locator('#import-report')).toContainText('Import terminé : 1 œuvre complétée.');
+    await saved(page);
+    expect(works()).toEqual({ 'salle-1': ['en-plus'], 'salle-2': ['marine-au-couchant'], 'salle-3': ['portrait-de-famille'] });
+    expect(art('portrait-de-famille')).toMatchObject({ title: { fr: 'Portrait de famille, 1925' }, artist: 'Atelier inconnu' });
+
+    // « Annuler » défait tout l'import d'un coup.
+    await page.locator('#undo').click();
+    await saved(page);
+    expect(works()).toEqual({ 'salle-1': ['portrait-de-famille', 'en-plus'], 'salle-2': ['marine-au-couchant'], 'salle-3': [] });
+    expect(art('portrait-de-famille').title).toEqual({ fr: 'Portrait de famille' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
