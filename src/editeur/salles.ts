@@ -63,7 +63,7 @@ const HAND_MADE = ['rotunda', 'counters', 'lettering', 'soffit', 'vitrines', 'zo
  * des tableaux aux murs (une sculpture est posée au sol à la main), rien d'autre de posé à la main.
  */
 export function planEditable(museum: MuseumConfig): boolean {
-  return museum.rooms.every((r) => r.autoHang === true && r.artworks.every((a) => a.type === 'painting') && HAND_MADE.every((key) => r[key] === undefined));
+  return Array.isArray(museum.doors) && museum.rooms.every((r) => r.autoHang === true && r.artworks.every((a) => a.type === 'painting') && HAND_MADE.every((key) => r[key] === undefined));
 }
 
 // --- Géométrie du plan ------------------------------------------------------------------------

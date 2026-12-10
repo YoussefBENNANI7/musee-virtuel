@@ -61,6 +61,8 @@ describe('plan modifiable dans l’éditeur', () => {
     // Une sculpture est posée au sol à la main : la salle ne changerait pas de taille sans risque pour elle.
     const statue = { id: 'statue', type: 'sculpture', title: { fr: 'Statue' }, artist: '', year: '', height: 1.2, position: [0, 0], shape: 'box' };
     expect(planEditable({ ...museum, rooms: [{ ...museum.rooms[0], artworks: [statue as never] }, ...museum.rooms.slice(1)] })).toBe(false);
+    // Une configuration écrite à la main sans liste de portes.
+    expect(planEditable({ ...museum, doors: undefined as never })).toBe(false);
   });
 });
 

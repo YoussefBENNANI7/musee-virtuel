@@ -100,15 +100,23 @@ export function drawPlan(museum: MuseumConfig, options: PlanOptions): SVGSVGElem
     const round = rotundaShape(room);
     if (round) draw('circle', { cx: round.cx, cy: round.cz, r: round.radius }, g);
     else draw('rect', { x: r.minX, y: r.minZ, width: w, height: d }, g);
-    // Nom et dimensions, réduits si la salle est trop petite pour eux.
-    const size = Math.max(0.25, Math.min(font, (w - 0.6) / (0.58 * Math.max(name.length, 7)), (d - 0.4) / 2.4));
-    draw('text', { x: cx, y: cz - 0.15 * size, 'font-size': size, 'text-anchor': 'middle', class: 'plan-name' }, g).textContent = name;
-    draw('text', { x: cx, y: cz + 1.05 * size, 'font-size': size * 0.82, 'text-anchor': 'middle', class: 'plan-size' }, g).textContent = `${num(w)} × ${num(d)} m`;
+    // Nom et dimensions, centrés. Un nom trop long pour la largeur de la salle passe sur deux lignes ;
+    // s'il ne tient toujours pas, les lettres rapetissent.
+    const fit = (text: string) => (w - 0.6) / (0.58 * Math.max(text.length, 7));
+    const rows = fit(name) < font * 0.8 ? split(name) : [name];
+    const size = Math.max(0.25, Math.min(font, ...rows.map(fit), (d - 0.4) / (1.2 * (rows.length + 1))));
+    const gap = 1.15 * size;
+    let y = cz - ((rows.length - 1) * gap) / 2 - 0.15 * size;
+    for (const row of rows) {
+      draw('text', { x: cx, y, 'font-size': size, 'text-anchor': 'middle', class: 'plan-name' }, g).textContent = row;
+      y += gap;
+    }
+    draw('text', { x: cx, y: y - gap + 1.2 * size, 'font-size': size * 0.82, 'text-anchor': 'middle', class: 'plan-size' }, g).textContent = `${num(w)} × ${num(d)} m`;
     activate(g, () => options.onSelect(room.id));
   }
 
   // Les portes, par-dessus les murs : une ouverture, ses deux montants, et un pointillé pour un arc.
-  for (const door of museum.doors) {
+  for (const door of museum.doors ?? []) {
     const room = museum.rooms.find((r) => r.id === door.room);
     if (!room) continue;
     const f = wallFrame(room, door.wall);
@@ -137,6 +145,13 @@ export function drawPlan(museum: MuseumConfig, options: PlanOptions): SVGSVGElem
   draw('path', { d: `M${nx} ${nz} l${-0.32 * font} ${0.75 * font} l${0.64 * font} 0 Z` }, north);
   draw('text', { x: nx, y: nz + 1.65 * font, 'font-size': 0.78 * font, 'text-anchor': 'middle' }, north).textContent = 'N';
   return svg;
+}
+
+/** Coupe un nom en deux lignes, à l'espace le plus proche du milieu. */
+function split(name: string): string[] {
+  let cut = -1;
+  for (let i = 0; i < name.length; i++) if (name[i] === ' ' && (cut < 0 || Math.abs(i - name.length / 2) < Math.abs(cut - name.length / 2))) cut = i;
+  return cut < 0 ? [name] : [name.slice(0, cut), name.slice(cut + 1)];
 }
 
 /** Vrai si l'ouverture [a, b] est posée sur un mur de la salle (porte déclarée par la salle voisine). */
