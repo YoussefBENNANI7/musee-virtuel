@@ -13,9 +13,12 @@ import type { ArtworkConfig, ImageSource, MuseumConfig, PaintingConfig, RoomConf
 /** Identifiant lisible tiré d'un texte : « L'Été à Fès » → « l-ete-a-fes ». */
 export function slugify(text: string, fallback = 'sans-nom'): string {
   const slug = text
+    .toLowerCase()
+    // Les lettres liées ne se décomposent pas comme les lettres accentuées : « sœur » donne « soeur ».
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)

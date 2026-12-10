@@ -41,6 +41,7 @@ describe('plans tout faits', () => {
 describe('identifiants et titres', () => {
   it('fabrique des identifiants sans accents ni signes', () => {
     expect(slugify('La Nuit étoilée (détail) n° 2')).toBe('la-nuit-etoilee-detail-n-2');
+    expect(slugify('Deux sœurs, Œuvre de Lætitia')).toBe('deux-soeurs-oeuvre-de-laetitia');
     expect(slugify('***')).toBe('sans-nom');
     expect(unique('vase', ['vase', 'vase-2'])).toBe('vase-3');
   });

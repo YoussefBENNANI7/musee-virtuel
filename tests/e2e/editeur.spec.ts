@@ -574,6 +574,11 @@ test('importer d’un coup un dossier de photos et son tableau, le reprendre san
     await expect(page.locator('#import-problems li')).toHaveText(['Ligne 4 : la photo « absente.jpg » n’est pas dans le dossier ; la ligne est laissée de côté.']);
     await expect(page.locator('#import-extras')).toContainText('1 photo du dossier n’est nommée dans aucune ligne : « en-plus.webp ».');
     await expect(page.locator('#import-ignored')).toHaveText('Colonnes non lues : « Prix ».');
+    await page.locator('#import-detail summary').click();
+    await expect(page.locator('#import-detail li')).toHaveText([
+      'Ligne 2 : « Marine au couchant », créée dans « Deuxième salle ».',
+      'Ligne 3 : « Portrait de famille », créée dans « Première salle ».',
+    ]);
     await page.check('#import-extras-add');
     await expect(page.locator('#import-run')).toHaveText('Importer 3 œuvres');
     await page.click('#import-run');
@@ -612,6 +617,8 @@ test('importer d’un coup un dossier de photos et son tableau, le reprendre san
     });
     await expect(page.locator('#import-sources')).toHaveText('Tableau : oeuvres.xlsx · aucune photo');
     await expect(page.locator('#import-counts')).toHaveText('1 œuvre déjà dans le musée sera complétée (1 change de salle).');
+    await page.locator('#import-detail summary').click();
+    await expect(page.locator('#import-detail li')).toHaveText(['Ligne 2 : « Portrait de famille, 1925 », complétée, et accrochée dans « Troisième salle ».']);
     await page.click('#import-run');
     await expect(page.locator('#import-report')).toContainText('Import terminé : 1 œuvre complétée.');
     await saved(page);

@@ -1341,8 +1341,10 @@ let lastReport: (ImportReport & { uploads: string[] }) | null = null;
 /** Chemin, dans le dossier déposé, de chaque fichier lu par droppedFiles. */
 const paths = new WeakMap<File, string>();
 const pathOf = (file: File) => paths.get(file) || file.webkitRelativePath || file.name;
+/** Un nom entre guillemets, avec des espaces insécables : il ne se coupe jamais de son « en fin de ligne. */
+const guillemets = (name: string) => `«\u00a0${name}\u00a0»`;
 const quoted = (names: string[], max: number) =>
-  names.slice(0, max).map((n) => `« ${n} »`).join(', ') + (names.length > max ? ` et ${names.length - max} autres` : '');
+  names.slice(0, max).map(guillemets).join(', ') + (names.length > max ? ` et ${names.length - max} autres` : '');
 
 /** Fait d'un bloc une zone où déposer des fichiers ou des dossiers. */
 function dropTarget<T extends HTMLElement>(node: T, onFiles: (files: File[]) => void): T {
@@ -1519,7 +1521,7 @@ function importPane(): Child[] {
   if (p.running) {
     return [zone(h('div', { class: 'callout', id: 'import-progress' }, h('strong', {}, 'Import en cours : gardez cette page ouverte.'), h('p', { id: 'import-step' }, 'Préparation…')))];
   }
-  const cancel = h('button', { type: 'button', id: 'import-cancel', onclick: () => ((pending = null), renderPane()) }, 'Annuler');
+  const cancel = h('button', { type: 'button', id: 'import-cancel', onclick: () => ((pending = null), renderPane()) }, 'Ne pas importer');
   const chooseTable = h('button', { type: 'button', id: 'import-choose-table', onclick: () => table.click() }, p.table ? 'Choisir un autre tableau' : 'Choisir le tableau');
   const chooseFolder = h('button', { type: 'button', id: 'import-choose-folder', onclick: () => folder.click() }, p.photos.length ? 'Choisir un autre dossier' : 'Choisir le dossier des photos');
 
@@ -1542,9 +1544,10 @@ function importPane(): Child[] {
                 const photos = p.photos;
                 pending = null;
                 roomId = target.id;
+                renderPane();
                 void addPhotos(photos);
               },
-            }, `Ajouter les photos dans « ${text(target.name)} »`)
+            }, `Ajouter les photos dans ${guillemets(text(target.name))}`)
           : null,
       ),
     )];
@@ -1556,18 +1559,32 @@ function importPane(): Child[] {
   const where = new Map<string, number>();
   for (const w of created) {
     const target = museum.rooms.find((r) => r.id === w.room);
-    const key = target ? `dans « ${text(target.name)} »` : 'en réserve';
+    const key = target ? `dans ${guillemets(text(target.name))}` : 'en réserve';
     where.set(key, (where.get(key) ?? 0) + 1);
   }
   const autoRooms = museum.rooms.filter((r) => r.autoHang);
   const shown = 40;
   return [zone(
     h('ul', { class: 'import-counts', id: 'import-counts' },
-      created.length ? h('li', {}, h('strong', {}, plural(created.length, 'œuvre sera créée', 'œuvres seront créées')), ` : ${[...where].map(([key, n]) => `${n} ${key}`).join(', ')}.`) : null,
+      created.length ? h('li', {}, h('strong', {}, plural(created.length, 'œuvre sera créée', 'œuvres seront créées')), ` : ${[...where].map(([key, n]) => `${n}\u00a0${key}`).join(', ')}.`) : null,
       updated.length ? h('li', {}, h('strong', {}, plural(updated.length, 'œuvre déjà dans le musée sera complétée', 'œuvres déjà dans le musée seront complétées')), moving ? ` (${plural(moving, 'change', 'changent')} de salle).` : '.') : null,
       plan.unchanged ? h('li', { class: 'muted' }, `${plural(plan.unchanged, 'ligne ne change rien : son œuvre est déjà à jour', 'lignes ne changent rien : leurs œuvres sont déjà à jour')}.`) : null,
       plan.works.length === 0 ? h('li', {}, 'Rien à importer : aucune ligne n’apporte d’œuvre nouvelle ni de changement.') : null,
     ),
+    plan.works.length
+      ? h('details', { class: 'import-detail', id: 'import-detail' },
+          h('summary', {}, 'Voir le détail, œuvre par œuvre'),
+          h('ul', { class: 'import-list' },
+            ...plan.works.map((w) => {
+              const target = museum.rooms.find((r) => r.id === w.room);
+              const where = w.kind === 'new'
+                ? (target ? `créée dans ${guillemets(text(target.name))}` : 'créée, en réserve')
+                : target ? `complétée, et accrochée dans ${guillemets(text(target.name))}` : 'complétée';
+              return h('li', {}, `${w.line ? `Ligne\u00a0${w.line}` : 'Photo sans ligne'} : ${guillemets(w.title)}, ${where}.`);
+            }),
+          ),
+        )
+      : null,
     plan.fallbackCount
       ? h('label', { class: 'field' },
           h('span', {}, `${plan.fallbackCount > 1 ? `Les ${plan.fallbackCount} œuvres` : 'L’œuvre'} sans salle dans le tableau ${plan.fallbackCount > 1 ? 'vont' : 'va'} :`),
@@ -1588,7 +1605,7 @@ function importPane(): Child[] {
           h('h3', {}, `À vérifier : ${plural(plan.problems.length, 'remarque', 'remarques')}`),
           h('ul', { class: 'import-list' }, ...plan.problems.slice(0, shown).map((x) => h('li', {}, x.text))),
           plan.problems.length > shown ? h('p', { class: 'muted' }, `… et ${plan.problems.length - shown} autres.`) : null,
-          h('p', { class: 'muted' }, 'Corrigez le tableau, enregistrez-le et choisissez-le de nouveau. Ou importez tel quel : ces lignes seront traitées comme indiqué.'),
+          h('p', { class: 'muted' }, 'Corrigez le tableau, enregistrez-le et choisissez-le de nouveau. Ou importez tel quel : l’import fera ce qui est indiqué.'),
         )
       : null,
     plan.extras.length
