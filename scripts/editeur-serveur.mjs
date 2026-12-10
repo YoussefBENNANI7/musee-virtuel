@@ -15,7 +15,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -398,8 +398,9 @@ export function lumiereStatus(id) {
 /**
  * Lance le calcul de la lumière d'un musée. `command` remplace « npm run lumiere », pour les essais.
  * La commande tourne tant que le serveur de l'éditeur tourne ; ce qu'elle affiche est gardé pour l'éditeur.
+ * `onEnd` est appelé à la fin du calcul, réussi ou non.
  */
-export function startLumiere(id, { dir = MUSEUMS_DIR, command = null } = {}) {
+export function startLumiere(id, { dir = MUSEUMS_DIR, command = null, onEnd = null } = {}) {
   if (!existsSync(join(dir, id, 'museum.json'))) throw Object.assign(new Error('musée introuvable'), { status: 404 });
   const other = [...jobs.values()].find((j) => j.running);
   if (other) throw Object.assign(new Error(`un calcul de lumière est déjà en cours (musée « ${other.id} ») : attendez qu’il se termine`), { status: 409 });
@@ -427,6 +428,7 @@ export function startLumiere(id, { dir = MUSEUMS_DIR, command = null } = {}) {
     if (rest.trim()) job.lines.push(rest.trimEnd());
     if (last) job.lines.push(last);
     Object.assign(job, { running: false, ok, ended: Date.now(), child: null });
+    onEnd?.();
   };
   const child = spawn(program, args, { cwd: ROOT, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
   job.child = child;
@@ -455,13 +457,59 @@ export function restoreDemo(root = ROOT) {
   return { restored: true };
 }
 
-/** Module pour Vite : branche le service sur le serveur de développement. */
-export function editorService() {
+/** Les fichiers d'un dossier, à toute profondeur, sauf ceux dont le nom, ou celui d'un dossier parent, commence par un point (.git). */
+export function filesIn(folder) {
+  const found = [];
+  const walk = (current) => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile()) found.push(path);
+    }
+  };
+  walk(folder);
+  return found;
+}
+
+/** Les fichiers qu'écrit le dépôt d'une photo (voir storeImage) : l'image, ses versions allégées, et la photo d'origine. */
+function storedFiles(dir, id, stored) {
+  const image = join(dir, id, stored.image.src);
+  const name = basename(stored.image.src, extname(stored.image.src));
+  const variants = stored.image.variants.map((size) => join(dir, id, 'images', 'web', `${name}-${size}.webp`));
+  return [image, ...variants, join(dir, id, stored.source.src)];
+}
+
+/**
+ * Module pour Vite : branche le service sur le serveur de développement.
+ * `dir` : le dossier des musées (public/museums), que les essais remplacent.
+ */
+export function editorService({ dir = MUSEUMS_DIR } = {}) {
   return {
     name: 'musee-editeur',
     configureServer(server) {
+      /**
+       * Vite ne sert un fichier nouveau du dossier public qu'une fois prévenu de son arrivée par
+       * l'ordinateur, parfois avec retard (sur Mac surtout). Juste après la création d'un musée,
+       * l'éditeur le demandait donc trop tôt et affichait « Ce musée est introuvable » ; une photo tout
+       * juste déposée pouvait de même manquer à l'aperçu. Chaque fichier que le service écrit est donc
+       * annoncé à Vite aussitôt, avant la réponse. Annoncer un fichier déjà connu ne change rien.
+       */
+      const announce = async (...files) => {
+        for (const file of files) if (existsSync(file)) server.watcher.emit('add', file);
+        // Vite range aussitôt le fichier parmi ceux qu'il sert : on le laisse finir avant de répondre.
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+      const index = join(dir, 'index.json');
       // Au démarrage, la page de choix reprend la couverture que chaque musée a dans son dossier.
-      syncShowcase();
+      syncShowcase(dir);
+      void announce(index);
       server.httpServer?.once('close', stopLumiere);
       server.middlewares.use('/__editeur', async (req, res) => {
         const reply = (status, body) => {
@@ -474,30 +522,48 @@ export function editorService() {
           if (!isLocal(req)) return reply(403, { error: 'l’éditeur ne répond que sur cet ordinateur' });
           const url = new URL(req.url ?? '/', 'http://localhost');
           const parts = url.pathname.split('/').filter(Boolean);
-          if (req.method === 'GET' && parts.length === 1 && parts[0] === 'museums') return reply(200, { museums: listMuseums() });
+          if (req.method === 'GET' && parts.length === 1 && parts[0] === 'museums') return reply(200, { museums: listMuseums(dir) });
           // Toute écriture doit venir de la page de l'éditeur : un autre site ne peut pas envoyer cet en-tête.
           if (req.headers['x-musee-editeur'] !== '1') return reply(403, { error: 'demande refusée' });
           const [root, id, kind, artId] = parts;
           if (root !== 'museums' || !isSlug(id)) return reply(400, { error: 'identifiant de musée invalide' });
-          if (req.method === 'DELETE' && parts.length === 2) return reply(200, removeMuseum(id));
+          if (req.method === 'DELETE' && parts.length === 2) return reply(200, removeMuseum(id, dir));
           if (req.method === 'PUT' && parts.length === 2) {
-            saveMuseum(id, JSON.parse((await readBody(req)).toString('utf8')));
+            saveMuseum(id, JSON.parse((await readBody(req)).toString('utf8')), dir);
+            await announce(join(dir, id, 'museum.json'), index);
             return reply(200, { saved: true });
           }
-          if (parts.length === 3 && kind === 'vitrine' && req.method === 'GET') return reply(200, showcaseOf(id));
-          if (parts.length === 3 && kind === 'vitrine' && req.method === 'PUT') return reply(200, setShowcase(id, JSON.parse((await readBody(req)).toString('utf8') || '{}')));
-          if (parts.length === 3 && kind === 'couverture' && req.method === 'POST') return reply(200, await storeCover(id, await readBody(req)));
+          if (parts.length === 3 && kind === 'vitrine' && req.method === 'GET') return reply(200, showcaseOf(id, dir));
+          if (parts.length === 3 && kind === 'vitrine' && req.method === 'PUT') {
+            const showcase = setShowcase(id, JSON.parse((await readBody(req)).toString('utf8') || '{}'), dir);
+            await announce(index);
+            return reply(200, showcase);
+          }
+          if (parts.length === 3 && kind === 'couverture' && req.method === 'POST') {
+            const cover = await storeCover(id, await readBody(req), dir);
+            await announce(join(dir, cover.image), index);
+            return reply(200, cover);
+          }
           if (parts.length === 3 && kind === 'lumiere' && req.method === 'GET') return reply(200, lumiereStatus(id));
-          if (parts.length === 3 && kind === 'lumiere' && req.method === 'POST') return reply(200, startLumiere(id));
+          if (parts.length === 3 && kind === 'lumiere' && req.method === 'POST') {
+            // Le calcul écrit l'atlas de chaque salle, souvent nouveau : il est annoncé dès la fin du calcul.
+            const onEnd = () => void announce(...filesIn(join(dir, id, 'lumiere')), join(dir, id, 'museum.json'));
+            return reply(200, startLumiere(id, { dir, onEnd }));
+          }
           if (parts.length === 3 && kind === 'retablir' && req.method === 'POST') {
             if (!LOCKED.has(id)) return reply(403, { error: 'seul le musée de démonstration se rétablit ainsi' });
-            return reply(200, restoreDemo());
+            const restored = restoreDemo();
+            // Les fichiers effacés entre-temps reviennent : pour Vite, ils sont nouveaux.
+            await announce(...filesIn(join(dir, id)), index);
+            return reply(200, restored);
           }
           if (req.method === 'POST' && parts.length === 4 && kind === 'images') {
             if (!isSlug(artId)) return reply(400, { error: 'identifiant d’œuvre invalide' });
             const crop = parseCrop(url.searchParams.get('crop'));
             if (url.searchParams.has('crop') && !crop) return reply(400, { error: 'zone de recadrage invalide' });
-            return reply(200, await storeImage(id, artId, await readBody(req), crop));
+            const stored = await storeImage(id, artId, await readBody(req), crop, dir);
+            await announce(...storedFiles(dir, id, stored));
+            return reply(200, stored);
           }
           reply(404, { error: 'demande inconnue' });
         } catch (error) {

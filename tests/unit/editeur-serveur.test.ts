@@ -1,12 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { createServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanImages,
+  editorService,
+  filesIn,
   isSlug,
   listMuseums,
   lumiereStatus,
@@ -292,5 +296,61 @@ describe('rétablir la démonstration', () => {
     expect(existsSync(join(dir, 'public', 'museums', 'expo', 'museum.json'))).toBe(true);
     // Hors d'un projet git, le rétablissement est refusé, avec la raison.
     expect(() => restoreDemo(tmpdir())).toThrow(/n’a pas pu être rétabli/);
+  });
+});
+
+describe('un fichier tout juste écrit par l’éditeur est servi aussitôt', () => {
+  it('même quand l’ordinateur tarde à signaler les fichiers nouveaux (« Ce musée est introuvable », vu sur Mac)', async () => {
+    // Un dossier public sans lien symbolique : Vite n'y sert alors que les fichiers qu'il sait présents.
+    const museums = join(dir, 'public', 'museums');
+    mkdirSync(museums, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Accueil</title>');
+    // Surveillance des fichiers coupée : le pire cas d'un ordinateur qui prévient en retard.
+    const server = await createServer({
+      root: dir,
+      configFile: false,
+      logLevel: 'silent',
+      server: { host: '127.0.0.1', port: 0, watch: null },
+      plugins: [editorService({ dir: museums })],
+    });
+    await server.listen();
+    try {
+      const at = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/`;
+      const send = (path: string, method: string, body: BodyInit) => fetch(`${at}__editeur/museums/${path}`, { method, body, headers: { 'x-musee-editeur': '1' } });
+      const served = async (path: string) => (await fetch(`${at}museums/${path}`)).headers.get('content-type') ?? '';
+
+      // Un musée créé s'ouvre aussitôt : son museum.json, et non la page d'accueil du site.
+      expect((await send('nouveau', 'PUT', JSON.stringify({ name: { fr: 'Nouveau' }, rooms: [] }))).status).toBe(200);
+      expect(await served('nouveau/museum.json')).toContain('json');
+      expect((await (await fetch(`${at}museums/nouveau/museum.json`)).json()).id).toBe('nouveau');
+
+      // Une photo déposée : l'image, chacune de ses versions allégées et la photo d'origine.
+      const stored = await (await send('nouveau/images/oeuvre', 'POST', photo)).json();
+      const name = stored.image.src.replace(/^images\/|\.jpg$/g, '');
+      const files = [stored.image.src, ...stored.image.variants.map((size: number) => `images/web/${name}-${size}.webp`), stored.source.src];
+      for (const file of files) expect(await served(`nouveau/${file}`), file).toMatch(/^image\//);
+
+      // La couverture et la page de choix des musées.
+      const cover = await (await send('nouveau/couverture', 'POST', photo)).json();
+      expect(await served(cover.image)).toBe('image/webp');
+      expect((await send('nouveau/vitrine', 'PUT', JSON.stringify({ shown: true }))).status).toBe(200);
+      expect(await served('index.json')).toContain('json');
+
+      // Un musée qui n'existe pas reste introuvable.
+      expect(await served('absent/museum.json')).not.toContain('json');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('liste les fichiers d’un dossier à toute profondeur, sans ceux d’un dossier caché (.git)', () => {
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    mkdirSync(join(dir, '.git'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'un.json'), '{}');
+    writeFileSync(join(dir, 'a', 'b', 'deux.webp'), '');
+    writeFileSync(join(dir, '.git', 'config'), '');
+    writeFileSync(join(dir, '.DS_Store'), '');
+    expect(filesIn(dir).map((f: string) => f.slice(dir.length + 1)).sort()).toEqual([join('a', 'b', 'deux.webp'), join('a', 'un.json')]);
+    expect(filesIn(join(dir, 'absent'))).toEqual([]);
   });
 });

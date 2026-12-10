@@ -75,7 +75,8 @@ export const listMuseums = () => ask<{ museums: MuseumSummary[] }>('museums').th
 
 export async function loadMuseum(id: string): Promise<MuseumConfig> {
   const res = await fetch(`museums/${encodeURIComponent(id)}/museum.json`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('musée introuvable');
+  // À un fichier qu'il ne connaît pas (encore), le serveur de développement répond par la page d'accueil du site.
+  if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error('musée introuvable');
   return res.json();
 }
 

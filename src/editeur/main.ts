@@ -1289,7 +1289,8 @@ function checkPane(): Child[] {
 }
 
 // --- Accueil de l'éditeur : mes musées, créer un musée ---------------------------------------------
-async function showHome(missing = false) {
+/** `problem` : ce qui a empêché d'ouvrir le musée demandé, affiché en tête de la liste. */
+async function showHome(problem: string | null = null) {
   $('workspace').hidden = true;
   const home = $('home');
   home.hidden = false;
@@ -1339,7 +1340,7 @@ async function showHome(missing = false) {
   });
   fill(home, [
     h('h1', {}, 'Mes musées'),
-    missing ? h('p', { class: 'callout error' }, 'Ce musée est introuvable. Il a peut-être été renommé ou supprimé.') : null,
+    problem ? h('p', { class: 'callout error' }, problem) : null,
     museums.length === 0 ? h('p', { class: 'muted' }, 'Aucun musée pour l’instant.') : null,
     h('ul', { class: 'museums' },
       ...museums.map((m) =>
@@ -1373,14 +1374,43 @@ async function removeMuseum(m: api.MuseumSummary) {
 }
 
 // --- Démarrage ----------------------------------------------------------------------------------
+const MISSING = 'Ce musée est introuvable. Il a peut-être été renommé ou supprimé.';
+const NOT_SERVED =
+  'Ce musée est bien sur l’ordinateur, mais le serveur ne le donne pas encore. Rechargez la page dans un instant ; ' +
+  'si rien ne change, arrêtez « npm run dev » dans le Terminal (Ctrl + C), puis relancez-le.';
+/** Attentes successives, en millisecondes, d'un musée présent sur le disque mais pas encore servi : 9 secondes en tout. */
+const PATIENCE = [250, 500, 750, 1000, 1500, 2000, 3000];
+
+/**
+ * Lit le musée à ouvrir, ou dit pourquoi c'est impossible. Un musée arrivé dans son dossier pendant que
+ * le serveur tourne (copié, téléchargé, tout juste créé) peut n'être servi qu'au bout d'un instant :
+ * s'il est bien sur le disque, on l'attend quelques secondes avant de conclure.
+ */
+async function openMuseum(id: string): Promise<MuseumConfig | string> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await api.loadMuseum(id);
+    } catch {
+      // Pas encore servi, ou absent : seul le disque le dit.
+    }
+    if (tries === 0) {
+      const onDisk = (await api.listMuseums().catch(() => [])).some((m) => m.id === id);
+      if (!onDisk) return MISSING;
+      const home = $('home');
+      home.hidden = false;
+      home.replaceChildren(h('h1', {}, 'Mes musées'), h('p', { class: 'muted' }, 'Ouverture du musée…'));
+    }
+    if (tries === PATIENCE.length) return NOT_SERVED;
+    await new Promise((resolve) => setTimeout(resolve, PATIENCE[tries]));
+  }
+}
+
 async function start() {
   const id = new URLSearchParams(location.search).get('m');
   if (!id) return showHome();
-  try {
-    museum = await api.loadMuseum(id);
-  } catch {
-    return showHome(true);
-  }
+  const opened = await openMuseum(id);
+  if (typeof opened === 'string') return showHome(opened);
+  museum = opened;
   museum.id = id;
   roomId = museum.rooms[0]?.id ?? '';
   vitrine = await api.showcase(id).catch(() => null);
