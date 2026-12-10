@@ -1082,7 +1082,8 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
     - photo déposée : sa vignette s'affiche ;
     - musée copié à la main : le nouveau message apparaît au bout de 9 s ;
     - aucune erreur de page.
-  - 402 tests unitaires, tous au vert ; les 130 tests dans un navigateur tournaient encore au moment de cette sauvegarde.
+  - 402 tests unitaires et 130 tests dans un navigateur, tous au vert. Pas de capture sur téléphone : l'éditeur ne s'utilise que sur ordinateur, et la visite n'a pas changé.
+- **Aperçu envoyé le 10 décembre 2026** : la création d'un musée, avant et après la correction, côte à côte.
 - **Pas encore versé dans `main`** : en attente de son accord. Ensuite, sur son Mac : `git pull`, puis relancer `npm run dev`.
 
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
