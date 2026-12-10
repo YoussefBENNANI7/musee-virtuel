@@ -1097,7 +1097,7 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
     - leur largeur : 0,9 m au moins ;
     - leur forme : droite, arc marocain (1,6 m de large au moins) ou jusqu'au plafond ;
     - « Retirer cette porte » ; « Ajouter une porte vers … » pour une salle collée à elle sans porte entre les deux ;
-  - **ajouter une salle** au nord, à l'est, au sud ou à l'ouest. Elle mesure 9 m sur 8, moins s'il n'y a pas la place (4 m sur 4 au moins), prend le même décor et a une porte au milieu du mur commun. Elle devient la salle choisie ;
+  - **ajouter une salle** au nord, à l'est, au sud ou à l'ouest. Elle mesure 9 m sur 8, moins s'il n'y a pas la place (4 m sur 4 au moins), prend le même décor et a une porte au milieu du mur commun. Elle devient la salle choisie. Elle est vide : une œuvre s'y range depuis sa fiche (choix « Salle », onglet « Œuvres »), et des photos déposées quand elle est choisie y vont ;
   - **retirer une salle**, après confirmation. Ses œuvres partent en réserve et ses portes disparaissent. Si la visite y commençait, elle commence dans une salle voisine.
 - **Règles du plan** (`src/editeur/salles.ts`, sans écran, testé seul) :
   - Une salle qui change de taille garde en place le mur par lequel on y entre en venant du départ. Elle grandit de l'autre côté, et les salles collées à ce côté se décalent, avec tout ce qui se visite après elles. La salle du départ grandit autant des deux côtés, comme toute salle dans l'autre sens.
@@ -1112,8 +1112,10 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - **Vérifié** :
   - 19 tests unitaires des règles du plan. Ils couvrent : dimensions et salles qui suivent, portes qui gardent leur place ou rétrécissent, bancs et départ, limites, salles ajoutées ou retirées, portes, refus et leurs raisons, contrôle du plan ;
   - un test dans un navigateur : élargir une salle ; refus d'une largeur de 50 m ; ajouter une salle ; sa porte en arc, élargie puis déplacée ; une porte entre deux salles qui se touchent ; la salle du milieu, impossible à retirer ; le retrait d'une salle. Le musée ainsi modifié s'ouvre ensuite sans erreur de configuration ;
-  - 421 tests unitaires et 131 tests dans un navigateur, tous au vert.
-- **Pas encore versé dans `main`** : en attente de l'accord du porteur, après l'aperçu.
+  - 421 tests unitaires et 131 tests dans un navigateur, tous au vert ;
+  - captures d'un musée d'essai (une salle, huit tableaux de la démonstration), modifié dans l'onglet : une salle ajoutée au nord et nommée « Cabinet des estampes », une autre à l'est, la première élargie à 14 m, la porte du cabinet en arc marocain de 2,6 m. Ouvert ensuite comme un visiteur, sur ordinateur et sur téléphone : l'arc est en place, le mini-plan montre les trois salles, sans erreur de configuration ni erreur dans la page.
+- **Aperçu envoyé le 10 décembre 2026** : l'onglet « Salles » avec le musée à côté, le même musée sur téléphone, et les réglages des portes.
+- **Pas encore versé dans `main`** : en attente de l'accord du porteur.
 
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
