@@ -8,10 +8,38 @@ import { buildMap } from '../engine/map';
 import { PLANS } from '../engine/plans';
 import { STYLES, resolveStyle } from '../engine/styles';
 import type { LumiereState } from '../engine/lumiere';
-import type { ArtworkConfig, L10n, MuseumConfig, PaintingConfig, StyleId, WallId } from '../engine/types';
+import type { ArtworkConfig, L10n, MuseumConfig, PaintingConfig, RoomConfig, StyleId, WallId } from '../engine/types';
 import { validateMuseum, type Issue } from '../engine/validate';
 import * as api from './api';
 import { allWorks, createMuseum, hangIn, newPainting, newWorkId, rehang, removeWork, shift, toReserve } from './modele';
+import { drawPlan, num, type AddHandle } from './plan';
+import {
+  LIMITS,
+  OPPOSITE,
+  Refusal,
+  TOWARD,
+  WALL_LABELS,
+  addDoor,
+  addRoom,
+  describeIssue,
+  doorLinks,
+  doorRoom,
+  moveDoor,
+  nameOf,
+  planEditable,
+  planProblem,
+  removeDoor,
+  removeRoom,
+  resizeRoom,
+  setDoorShape,
+  setDoorWidth,
+  shapeOf,
+  touching,
+  wallLine,
+  type DoorLink,
+  type DoorShape,
+  type PlanChange,
+} from './salles';
 
 /*
  * Éditeur de musée : il crée et modifie un musée sans que personne ne touche au fichier de
@@ -86,14 +114,14 @@ function notify(message: string) {
  * Demande une confirmation dans la page. On n'utilise pas confirm() : certains navigateurs
  * (navigateurs intégrés, aperçus) bloquent ces fenêtres et répondent « non » sans rien afficher.
  */
-function askConfirm(message: string, details = '', yes = 'Supprimer'): Promise<boolean> {
+function askConfirm(message: string, details = '', yes = 'Supprimer', danger = yes === 'Supprimer'): Promise<boolean> {
   return new Promise((resolve) => {
     const box = h('dialog', { class: 'confirm', 'aria-labelledby': 'confirm-title' },
       h('p', { id: 'confirm-title', class: 'confirm-title' }, message),
       details ? h('p', { class: 'muted' }, details) : null,
       h('div', { class: 'row end' },
         h('button', { type: 'button', class: 'cancel', onclick: () => box.close('non') }, 'Annuler'),
-        h('button', { type: 'button', class: yes === 'Supprimer' ? 'danger accept' : 'primary accept', onclick: () => box.close('oui') }, yes),
+        h('button', { type: 'button', class: danger ? 'danger accept' : 'primary accept', onclick: () => box.close('oui') }, yes),
       ),
     );
     box.addEventListener('close', () => {
@@ -375,6 +403,9 @@ function renderPane() {
   const pane = $('pane');
   const view = `${tab}:${tab === 'oeuvres' ? (editing ?? '') : ''}`;
   const scroll = pane.scrollTop;
+  // Le champ, le bouton ou la salle du plan qui avait la main la retrouve dans la vue redessinée.
+  const active = document.activeElement;
+  const keep = active && active !== pane && pane.contains(active) ? active.id : '';
   // On retient où en était la liste des œuvres, pour y revenir au même endroit après une fiche.
   if (shownView === 'oeuvres:') listScroll = scroll;
   if (tab === 'musee') fill(pane, museumPane());
@@ -384,6 +415,7 @@ function renderPane() {
   // Même vue redessinée : on ne bouge pas. Autre vue : elle s'ouvre en haut.
   pane.scrollTop = view === shownView ? scroll : view === 'oeuvres:' ? listScroll : 0;
   shownView = view;
+  if (keep) (document.getElementById(keep) as HTMLOrSVGElement | null)?.focus({ preventScroll: true });
 }
 
 // --- Onglet Musée ----------------------------------------------------------------------
@@ -730,49 +762,374 @@ async function restoreDemo() {
 }
 
 // --- Onglet Salles ----------------------------------------------------------------------
+const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+const copy = () => JSON.parse(JSON.stringify(museum)) as MuseumConfig;
+const roomById = (id: string) => museum.rooms.find((r) => r.id === id);
+/** Les murs dans l'ordre d'une boussole. */
+const COMPASS: WallId[] = ['north', 'east', 'south', 'west'];
+const SHAPES: Record<DoorShape, string> = { droite: 'Droite', arc: 'Arc marocain', haute: 'Jusqu’au plafond' };
+type Plan = (draft: MuseumConfig) => PlanChange;
+
+/** Ce qui empêche une modification du plan, ou null si elle est possible (essayée sur une copie du musée). */
+function refusal(op: Plan): string | null {
+  try {
+    op(copy());
+    return null;
+  } catch (error) {
+    if (error instanceof Refusal) return error.message;
+    throw error;
+  }
+}
+
+/**
+ * Modifie le plan. L'opération travaille sur une copie du musée : les œuvres s'y raccrochent, puis le
+ * plan est contrôlé (salles qui empiètent, porte sans issue, salle isolée…). Si quelque chose ne va pas,
+ * rien ne change et l'éditeur dit pourquoi ; sinon la copie devient le musée.
+ */
+function commitPlan(op: Plan, said: (change: PlanChange, draft: MuseumConfig) => string = () => '') {
+  const draft = copy();
+  let change: PlanChange;
+  try {
+    change = op(draft);
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return refusePlan(error.message);
+  }
+  const moved = rehang(draft);
+  const problem = planProblem(museum, draft);
+  if (problem) return refusePlan(problem);
+  commit(() => (museum = draft), false);
+  const before = roomId;
+  if (change.select) roomId = change.select;
+  const parts = [said(change, draft), ...change.notes.map(capital)];
+  if (moved.length) parts.push(`${plural(moved.length, 'œuvre ne tient plus', 'œuvres ne tiennent plus')} à sa place : ${moved.length > 1 ? 'elles sont rangées' : 'elle est rangée'} en réserve`);
+  const message = parts.filter(Boolean).join('. ');
+  if (message) notify(`${message}.`);
+  // Une salle ajoutée ou retirée : on remonte au plan, où la salle désormais choisie a la main.
+  redrawSoon(roomId !== before ? `plan-${roomId}` : '');
+  focusPreview({ room: roomId });
+}
+function refusePlan(message: string) {
+  notify(`Impossible : ${message}.`);
+  // Les champs reprennent les valeurs du musée.
+  redrawSoon();
+}
+
+/*
+ * Une valeur tapée dans un champ est validée quand on quitte ce champ : d'un clic ailleurs, ou de la touche
+ * Tab. Elle arrive avant que ce clic ou cette touche n'aient atteint leur cible : redessiner aussitôt
+ * remplacerait cette cible, et le clic serait perdu. L'onglet se redessine donc juste après.
+ */
+let pressing = false;
+document.addEventListener('pointerdown', () => (pressing = true), true);
+document.addEventListener('pointerup', () => (pressing = false), true);
+document.addEventListener('pointercancel', () => (pressing = false), true);
+let redrawTimer = 0;
+let redrawAfterClick: (() => void) | null = null;
+/** `focus` : élément du plan à qui donner la main, en haut de l'onglet. */
+function redrawSoon(focus = '') {
+  clearTimeout(redrawTimer);
+  if (redrawAfterClick) document.removeEventListener('click', redrawAfterClick);
+  const redraw = () => {
+    clearTimeout(redrawTimer);
+    if (redrawAfterClick) document.removeEventListener('click', redrawAfterClick);
+    redrawAfterClick = null;
+    renderPane();
+    const target = focus ? (document.getElementById(focus) as HTMLOrSVGElement | null) : null;
+    if (!target) return;
+    $('pane').scrollTop = 0;
+    target.focus({ preventScroll: true });
+  };
+  if (pressing) {
+    redrawAfterClick = redraw;
+    document.addEventListener('click', redraw);
+    redrawTimer = window.setTimeout(redraw, 700);
+  } else redrawTimer = window.setTimeout(redraw);
+}
+
+function selectRoom(id: string) {
+  if (id !== roomId) {
+    roomId = id;
+    renderPane();
+  }
+  focusPreview({ room: id });
+}
+
+/** Boutons « + » du plan, calculés avec l'onglet : le plan redessiné pendant une saisie les reprend. */
+let planAdd: AddHandle[] = [];
+function planSvg(m: MuseumConfig = museum) {
+  return drawPlan(m, { selected: roomId, name: (r) => text(r.name) || r.id, onSelect: selectRoom, add: planAdd });
+}
+/** Redessine le plan seul, par exemple pendant qu'on fait glisser une porte (`m` : le musée tel qu'il serait). */
+function refreshPlan(m?: MuseumConfig) {
+  document.querySelector('#room-plan svg')?.replaceWith(planSvg(m));
+}
+function previewPlan(op: Plan) {
+  const draft = copy();
+  try {
+    op(draft);
+  } catch (error) {
+    if (error instanceof Refusal) return;
+    throw error;
+  }
+  refreshPlan(draft);
+}
+
+/** Murs de la salle contre lesquels une salle peut s'ajouter : où poser le « + » sur le plan, ou pourquoi c'est impossible. */
+interface AddOption {
+  wall: WallId;
+  at?: [number, number];
+  reason?: string;
+}
+function addOptions(id: string): AddOption[] {
+  return COMPASS.map((wall) => {
+    const draft = copy();
+    try {
+      addRoom(draft, id, wall);
+    } catch (error) {
+      if (error instanceof Refusal) return { wall, reason: error.message };
+      throw error;
+    }
+    const added = draft.rooms.at(-1)!;
+    const line = wallLine(draft.rooms.find((r) => r.id === id)!, wall);
+    const across = wall === 'north' || wall === 'south';
+    const reach = Math.min(1.5, (across ? added.size[2] : added.size[0]) / 2) * (wall === 'north' || wall === 'west' ? -1 : 1);
+    return { wall, at: across ? [added.position[0], line.at + reach] : [line.at + reach, added.position[1]] };
+  });
+}
+
+function addRoomAt(id: string, wall: WallId) {
+  const from = roomById(id);
+  if (!from) return;
+  const name = nameOf(museum, from);
+  commitPlan((m) => addRoom(m, id, wall), (change, m) => `${nameOf(m, m.rooms.find((r) => r.id === change.select)!)} est ajoutée ${TOWARD[wall]} de ${name}, avec une porte entre les deux`);
+}
+
 function roomsPane(): Child[] {
+  const r = room();
+  roomId = r.id;
+  const editable = planEditable(museum);
+  const adds = editable ? addOptions(r.id) : [];
+  planAdd = adds.flatMap((o) => (o.at ? [{ wall: o.wall, at: o.at, label: `Ajouter une salle ${TOWARD[o.wall]}`, run: () => addRoomAt(r.id, o.wall) }] : []));
+  // Ce qui empêche le musée de s'ouvrir, du côté des salles et des portes (une configuration modifiée à la main).
+  const problems = issues.filter((i) => i.level === 'error' && /^(Salle|Porte|Départ)/.test(i.where));
   return [
     h('h2', {}, plural(museum.rooms.length, 'salle', 'salles')),
-    planView(),
-    ...museum.rooms.map((r) => {
-      const preset = typeof r.decor === 'string' ? r.decor : (r.decor?.preset ?? '');
-      const custom = typeof r.decor === 'object' && r.decor !== null;
-      const summary = h('small', {}, preset && DECORS[preset] ? DECORS[preset].summary.fr : 'La salle suit le style du musée.');
-      return h('section', { class: 'card' },
-        ...l10nFields('Nom de la salle', r.name),
-        h('label', { class: 'field' },
-          h('span', {}, 'Décor'),
-          h('select', {
-            disabled: custom,
-            onchange: (e: Event) =>
-              commit(() => {
-                const value = (e.target as HTMLSelectElement).value;
-                if (value) r.decor = value;
-                else delete r.decor;
-              }),
-          },
-            h('option', { value: '', selected: !preset }, 'Style du musée'),
-            ...Object.entries(DECORS).map(([id, d]) => h('option', { value: id, selected: preset === id }, d.name.fr)),
-          ),
-          custom ? h('small', {}, 'Cette salle a un décor réglé à la main dans sa configuration : l’éditeur le conserve tel quel.') : summary,
-        ),
-        h('div', { class: 'row' },
-          h('span', { class: 'muted' }, plural(r.artworks.length, 'œuvre', 'œuvres')),
-          h('button', { type: 'button', onclick: () => focusPreview({ room: r.id }) }, 'Voir cette salle'),
-          h('button', {
-            type: 'button',
-            onclick: () => {
-              roomId = r.id;
-              tab = 'oeuvres';
-              renderTabs();
-              renderPane();
-              focusPreview({ room: r.id });
-            },
-          }, 'Ses œuvres'),
-        ),
-      );
-    }),
+    problems.length
+      ? h('section', { class: 'callout error', id: 'plan-problems' },
+          h('strong', {}, `${plural(problems.length, 'problème empêche', 'problèmes empêchent')} le musée de s’ouvrir`),
+          h('ul', {}, ...problems.map((i) => h('li', {}, describeIssue(museum, i)))),
+        )
+      : null,
+    h('div', { class: 'room-plan', id: 'room-plan' },
+      planSvg(),
+      h('small', { class: 'hint' }, editable ? 'Cliquez sur une salle pour la régler. Un « + » ajoute une salle contre l’un de ses murs.' : 'Cliquez sur une salle pour la régler.'),
+    ),
+    roomCard(r),
+    ...(editable
+      ? [sizeCard(r), doorsCard(r), addCard(r, adds), removeRow(r)]
+      : [h('p', { class: 'callout' }, 'Les dimensions et les portes de ce musée ont été réglées à la main, dans son fichier de configuration : l’éditeur les garde telles quelles. Le nom et le décor de chaque salle se changent ici.')]),
   ];
+}
+
+/** Nom, décor et œuvres de la salle choisie. Chaque réglage retrouve la salle par son identifiant au moment où il agit. */
+function roomCard(r: RoomConfig) {
+  const id = r.id;
+  const preset = typeof r.decor === 'string' ? r.decor : (r.decor?.preset ?? '');
+  const custom = typeof r.decor === 'object' && r.decor !== null;
+  const summary = h('small', {}, preset && DECORS[preset] ? DECORS[preset].summary.fr : 'La salle suit le style du musée.');
+  const [w, height, d] = r.size;
+  return h('section', { class: 'card', id: 'room-card' },
+    ...museum.langs.map((lang) => {
+      const label = field(museum.langs.length > 1 ? `Nom de la salle (${LANG_NAMES[lang] ?? lang})` : 'Nom de la salle', r.name[lang] ?? '', (value) => {
+        const target = roomById(id);
+        if (!target) return;
+        target.name[lang] = value;
+        touched();
+        refreshPlan();
+      });
+      label.querySelector('input')!.id = `room-name-${lang}`;
+      return label;
+    }),
+    h('label', { class: 'field' },
+      h('span', {}, 'Décor'),
+      h('select', {
+        id: 'room-decor',
+        disabled: custom,
+        onchange: (e: Event) =>
+          commit(() => {
+            const target = roomById(id);
+            if (!target) return;
+            const value = (e.target as HTMLSelectElement).value;
+            if (value) target.decor = value;
+            else delete target.decor;
+          }),
+      },
+        h('option', { value: '', selected: !preset }, 'Style du musée'),
+        ...Object.entries(DECORS).map(([key, decor]) => h('option', { value: key, selected: preset === key }, decor.name.fr)),
+      ),
+      custom ? h('small', {}, 'Cette salle a un décor réglé à la main dans sa configuration : l’éditeur le conserve tel quel.') : summary,
+    ),
+    planEditable(museum) ? null : h('p', { class: 'muted' }, `${num(w)} m d’ouest en est, ${num(d)} m du nord au sud, ${num(height)} m sous plafond.`),
+    h('div', { class: 'row' },
+      h('span', { class: 'muted' }, plural(r.artworks.length, 'œuvre', 'œuvres')),
+      h('button', { type: 'button', id: 'room-see', onclick: () => focusPreview({ room: id }) }, 'Voir cette salle'),
+      h('button', {
+        type: 'button',
+        id: 'room-works',
+        onclick: () => {
+          roomId = id;
+          tab = 'oeuvres';
+          renderTabs();
+          renderPane();
+          focusPreview({ room: id });
+        },
+      }, 'Ses œuvres'),
+    ),
+  );
+}
+
+/** Largeur, profondeur et hauteur de la salle choisie. */
+function sizeCard(r: RoomConfig) {
+  const id = r.id;
+  const box = (key: string, value: number, step: number, [min, max]: readonly [number, number]) =>
+    h('input', { type: 'number', id: `room-${key}`, min, max, step, value: String(value), inputmode: 'decimal', 'aria-describedby': 'room-size-hint' });
+  const width = box('width', r.size[0], 0.5, LIMITS.side);
+  const depth = box('depth', r.size[2], 0.5, LIMITS.side);
+  const height = box('height', r.size[1], 0.1, LIMITS.height);
+  const apply = () => {
+    const wanted: [number, number, number] = [Number(width.value), Number(height.value), Number(depth.value)];
+    const now = roomById(id)?.size;
+    if (now && wanted.every((v, i) => Math.abs(v - now[i]) < 0.005)) return;
+    commitPlan((m) => resizeRoom(m, id, wanted));
+  };
+  for (const input of [width, depth, height]) input.addEventListener('change', apply);
+  return h('section', { class: 'card', id: 'room-size' },
+    h('h3', {}, 'Dimensions'),
+    h('div', { class: 'dims three' },
+      h('label', { class: 'field' }, h('span', {}, 'Largeur (m)'), width),
+      h('label', { class: 'field' }, h('span', {}, 'Profondeur (m)'), depth),
+      h('label', { class: 'field' }, h('span', {}, 'Hauteur (m)'), height),
+    ),
+    h('small', { class: 'hint', id: 'room-size-hint' }, 'Largeur d’ouest en est, profondeur du nord au sud, hauteur sous plafond. Les salles voisines se décalent pour rester collées, et les œuvres se raccrochent seules.'),
+  );
+}
+
+/** Les portes de la salle choisie, et celles qu'on peut ouvrir vers les salles collées à elle. */
+function doorsCard(r: RoomConfig) {
+  const id = r.id;
+  const all = doorLinks(museum);
+  const links = all.filter((l) => l.room.id === id || l.other.id === id);
+  const linked = new Set(all.map((l) => l.index));
+  const dead = museum.doors.flatMap((door, index) => (door.room === id && !linked.has(index) ? [{ door, index }] : []));
+  const neighbours = new Map<string, RoomConfig>();
+  for (const wall of COMPASS) for (const c of touching(museum, r, wall)) neighbours.set(c.room.id, c.room);
+  const joined = new Set(links.map((l) => (l.room.id === id ? l.other.id : l.room.id)));
+  const missing = [...neighbours.values()].filter((o) => !joined.has(o.id));
+  const count = links.length + dead.length;
+  const here = nameOf(museum, r);
+  return h('section', { class: 'card', id: 'room-doors' },
+    h('h3', {}, count ? plural(count, 'porte', 'portes') : 'Portes'),
+    count === 0 ? h('p', { class: 'muted' }, 'Aucune porte : cette salle n’est reliée à aucune autre.') : null,
+    ...links.map((l) => doorItem(l, id)),
+    ...dead.map(({ door, index }) =>
+      h('div', { class: 'door-item' },
+        h('p', {}, h('strong', {}, 'Porte sans issue'), h('span', { class: 'muted' }, ` · mur ${WALL_LABELS[door.wall]}`)),
+        h('p', { class: 'muted' }, 'Elle ne débouche sur aucune salle voisine : retirez-la.'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'danger', id: `door-${index}-remove`, onclick: () => commitPlan((m) => removeDoor(m, index), () => 'La porte sans issue est retirée') }, 'Retirer cette porte'),
+        ),
+      ),
+    ),
+    missing.length
+      ? h('div', { class: 'row' },
+          ...missing.map((o) => {
+            const there = nameOf(museum, o);
+            const blocked = refusal((m) => addDoor(m, id, o.id));
+            return h('button', {
+              type: 'button',
+              id: `door-to-${o.id}`,
+              disabled: Boolean(blocked),
+              title: blocked ? `${capital(blocked)}.` : undefined,
+              onclick: () => commitPlan((m) => addDoor(m, id, o.id), () => `Une porte relie désormais ${here} et ${there}`),
+            }, `Ajouter une porte vers ${there}`);
+          }),
+        )
+      : null,
+  );
+}
+
+/** Une porte : vers quelle salle, sa place sur le mur, sa largeur, sa forme. */
+function doorItem(link: DoorLink, id: string) {
+  const { index, door } = link;
+  const other = link.room.id === id ? link.other : link.room;
+  const wall = link.room.id === id ? door.wall : OPPOSITE[door.wall];
+  const there = nameOf(museum, other);
+  const place = doorRoom(museum, index)!;
+  // Le curseur suit le mur de gauche à droite sur le plan : d'ouest en est, ou du nord au sud.
+  const ends = wall === 'north' || wall === 'south' ? ['ouest', 'est'] : ['nord', 'sud'];
+  const at = h('input', { type: 'range', id: `door-${index}-at`, min: place.min, max: place.max, step: 0.05, value: String(place.at), disabled: place.max - place.min < 0.05, 'aria-label': `Place de la porte vers ${there} sur le mur, ${ends[0]} à gauche` });
+  at.addEventListener('input', () => previewPlan((m) => moveDoor(m, index, Number(at.value))));
+  at.addEventListener('change', () => commitPlan((m) => moveDoor(m, index, Number(at.value))));
+  const width = h('input', { type: 'number', id: `door-${index}-width`, min: 0.9, max: Math.floor(place.widest * 20) / 20, step: 0.1, value: String(door.width), inputmode: 'decimal' });
+  width.addEventListener('change', () => {
+    if (Math.abs(Number(width.value) - door.width) >= 0.005) commitPlan((m) => setDoorWidth(m, index, Number(width.value)));
+  });
+  const shape = h('select', { id: `door-${index}-shape`, onchange: () => commitPlan((m) => setDoorShape(m, index, shape.value as DoorShape)) },
+    ...(Object.entries(SHAPES) as [DoorShape, string][]).map(([value, label]) => h('option', { value, selected: shapeOf(door) === value }, label)),
+  );
+  const blocked = refusal((m) => removeDoor(m, index));
+  return h('div', { class: 'door-item' },
+    h('p', {}, h('strong', {}, `Vers ${there}`), h('span', { class: 'muted' }, ` · mur ${WALL_LABELS[wall]}`)),
+    h('div', { class: 'field' },
+      h('span', { 'aria-hidden': 'true' }, 'Place sur le mur'),
+      at,
+      h('span', { class: 'range-ends', 'aria-hidden': 'true' }, h('span', {}, ends[0]), h('span', {}, ends[1])),
+    ),
+    h('div', { class: 'dims' },
+      h('label', { class: 'field' }, h('span', {}, 'Largeur (m)'), width),
+      h('label', { class: 'field' }, h('span', {}, 'Forme'), shape),
+    ),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', id: `door-${index}-remove`, disabled: Boolean(blocked), onclick: () => commitPlan((m) => removeDoor(m, index), () => `La porte vers ${there} est retirée`) }, 'Retirer cette porte'),
+      blocked ? h('small', { class: 'muted' }, `Impossible de la retirer : ${blocked}.`) : null,
+    ),
+  );
+}
+
+/** Ajouter une salle collée à la salle choisie, d'un côté ou de l'autre. */
+function addCard(r: RoomConfig, adds: AddOption[]) {
+  return h('section', { class: 'card', id: 'room-add' },
+    h('h3', {}, 'Ajouter une salle'),
+    h('p', { class: 'hint' }, `La nouvelle salle se colle contre un mur de ${nameOf(museum, r)}, avec une porte entre les deux. Elle prend le même décor.`),
+    h('div', { class: 'row' },
+      ...adds.map((o) =>
+        h('button', { type: 'button', id: `add-${o.wall}`, disabled: Boolean(o.reason), title: o.reason ? `${capital(o.reason)}.` : undefined, onclick: () => addRoomAt(r.id, o.wall) }, capital(TOWARD[o.wall])),
+      ),
+    ),
+    adds.some((o) => o.reason) ? h('small', { class: 'muted' }, 'Un côté grisé touche déjà d’autres salles, ou n’a pas la place d’une salle de 4 m sur 4.') : null,
+  );
+}
+
+/** Retirer la salle choisie : ses œuvres vont en réserve. */
+function removeRow(r: RoomConfig) {
+  const id = r.id;
+  const name = nameOf(museum, r);
+  const works = r.artworks.length;
+  const blocked = refusal((m) => removeRoom(m, id));
+  return h('div', { class: 'row end' },
+    blocked ? h('small', { class: 'muted spacer' }, `Impossible de retirer cette salle : ${blocked}.`) : null,
+    h('button', {
+      type: 'button',
+      class: 'danger',
+      id: 'room-remove',
+      disabled: Boolean(blocked),
+      onclick: async () => {
+        const details = `${works ? `${works > 1 ? `Ses ${works} œuvres seront rangées` : 'Son œuvre sera rangée'} en réserve. ` : ''}Ses portes disparaissent avec elle.`;
+        if (await askConfirm(`Retirer ${name} ?`, details, 'Retirer la salle', true)) commitPlan((m) => removeRoom(m, id), () => `${name} est retirée`);
+      },
+    }, 'Retirer cette salle'),
+  );
 }
 
 /** Petit plan du musée, nord en haut : la salle choisie y est mise en valeur. */

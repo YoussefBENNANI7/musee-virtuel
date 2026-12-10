@@ -245,6 +245,87 @@ test('une salle pleine range le surplus en réserve, et les salles changent de n
   await expect(page.locator('label.field', { hasText: 'Nom du musée (anglais)' })).toBeVisible();
 });
 
+test('le plan se modifie : dimensions des salles, salles ajoutées ou retirées, portes', async ({ page }) => {
+  await withoutPreview(page);
+  const { id, name } = await create(page, 'enfilade');
+  await page.locator('#tabs button', { hasText: 'Salles' }).click();
+  await expect(page.locator('#room-plan .plan-room')).toHaveCount(3);
+  const rooms = () => onDisk(id).rooms.map((r: any) => ({ id: r.id, position: r.position, size: r.size }));
+
+  // La deuxième salle, choisie sur le plan, s'élargit vers l'est : la troisième se décale pour rester collée.
+  await page.locator('#plan-salle-2').click();
+  await expect(page.locator('#room-name-fr')).toHaveValue('Deuxième salle');
+  await page.fill('#room-width', '12');
+  await page.press('#room-width', 'Enter');
+  await saved(page);
+  expect(rooms().slice(0, 3)).toEqual([
+    { id: 'salle-1', position: [-9, 0], size: [9, 4.2, 8] },
+    { id: 'salle-2', position: [1.5, 0], size: [12, 4.2, 8] },
+    { id: 'salle-3', position: [12, 0], size: [9, 4.2, 8] },
+  ]);
+
+  // Hors des limites : refusé, avec la raison, et le champ reprend sa valeur.
+  await page.fill('#room-width', '50');
+  await page.press('#room-width', 'Enter');
+  await expect(page.locator('#notice')).toHaveText('Impossible : la largeur et la profondeur d’une salle vont de 3 à 40 m.');
+  await expect(page.locator('#room-width')).toHaveValue('12');
+
+  // Une salle au nord, avec sa porte : elle devient la salle choisie.
+  await page.click('#add-north');
+  await expect(page.locator('#notice')).toHaveText('« Salle 4 » est ajoutée au nord de « Deuxième salle », avec une porte entre les deux.');
+  await saved(page);
+  await expect(page.locator('#room-name-fr')).toHaveValue('Salle 4');
+  await expect(page.locator('#plan-salle-4')).toHaveAttribute('aria-pressed', 'true');
+  expect(rooms()[3]).toEqual({ id: 'salle-4', position: [1.5, -8], size: [9, 4.2, 8] });
+  expect(onDisk(id).doors.at(-1)).toEqual({ room: 'salle-2', wall: 'north', offset: 0, width: 2.2 });
+
+  // Sa porte devient un arc marocain, s'élargit, puis glisse vers l'ouest. C'est sa seule entrée : elle reste.
+  await page.locator('#door-2-shape').selectOption('arc');
+  await saved(page);
+  await page.fill('#door-2-width', '3');
+  await page.press('#door-2-width', 'Enter');
+  await saved(page);
+  await page.locator('#door-2-at').fill('-1');
+  await saved(page);
+  expect(onDisk(id).doors[2]).toEqual({ room: 'salle-2', wall: 'north', offset: -2.5, width: 3, arch: 'horseshoe' });
+  await expect(page.locator('#door-2-remove')).toBeDisabled();
+  await expect(page.locator('#room-doors')).toContainText('« Salle 4 » n’aurait plus d’entrée');
+
+  // Elle s'élargit à 12 m des deux côtés ; une cinquième salle, au nord de la troisième, la touche alors :
+  // une porte s'ouvre entre les deux.
+  await page.fill('#room-width', '12');
+  await page.press('#room-width', 'Enter');
+  await saved(page);
+  await page.locator('#plan-salle-3').click();
+  await page.click('#add-north');
+  await saved(page);
+  await expect(page.locator('#room-name-fr')).toHaveValue('Salle 5');
+  await page.click('#door-to-salle-4');
+  await saved(page);
+  expect(onDisk(id).doors).toHaveLength(5);
+  await expect(page.locator('#room-doors h3')).toHaveText('2 portes');
+
+  // La salle du milieu ne peut pas partir : elle seule relie les autres.
+  await page.locator('#plan-salle-2').click();
+  await expect(page.locator('#room-remove')).toBeDisabled();
+  // La cinquième salle part, avec ses portes, après confirmation.
+  await page.locator('#plan-salle-5').click();
+  await page.click('#room-remove');
+  await expect(page.locator('dialog.confirm')).toContainText('Retirer « Salle 5 » ?');
+  await page.locator('dialog.confirm button.accept').click();
+  await expect(page.locator('#notice')).toHaveText('« Salle 5 » est retirée.');
+  await saved(page);
+  expect(rooms().map((r: any) => r.id)).toEqual(['salle-1', 'salle-2', 'salle-3', 'salle-4']);
+  expect(onDisk(id).doors).toHaveLength(3);
+  await expect(page.locator('#room-plan .plan-room')).toHaveCount(4);
+
+  // Le musée ainsi modifié s'ouvre, sans erreur de configuration.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto(`/?m=${id}`);
+  await expect(page.locator('#museum-name')).toHaveText(name, { timeout: 60_000 });
+  await expect(page.locator('#config-errors')).toBeHidden();
+});
+
 test('supprimer un musée le retire de la liste et range son dossier à part', async ({ page }) => {
   await withoutPreview(page);
   const { id, name } = await create(page, 'une-salle');

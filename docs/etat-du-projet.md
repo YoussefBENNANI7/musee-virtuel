@@ -799,7 +799,7 @@ Demande du porteur : qu'un client crée son musée **sans toucher au code**, ava
 - **Remplir le cartel** : titre, artiste, date, technique, commentaire, mention, lien, vraie taille en centimètres (la largeur suit les proportions de la photo), cadre.
 - **Recadrer la photo** dans l'éditeur ; l'originale est gardée et l'on peut y revenir.
 - **Déplacer une œuvre** : vers la gauche ou la droite sur son mur, sur un autre mur, dans une autre salle, en réserve.
-- **Régler les salles** (nom, décor) et **le musée** (nom, couleur, style d'architecture, ajout de l'anglais).
+- **Régler les salles** (nom, décor ; depuis le 10 décembre 2026, dimensions, salles ajoutées ou retirées, portes : voir « Salles modifiables dans l'éditeur ») et **le musée** (nom, couleur, style d'architecture, ajout de l'anglais).
 - **Contrôler** : l'onglet « À compléter » dit en clair ce qui manque, œuvre par œuvre.
 - **Voir le résultat** : le vrai musée s'affiche à côté et se recharge après chaque modification. « Voir dans le musée » place l'aperçu devant l'œuvre.
 - Tout s'enregistre seul. « Annuler la dernière modification » revient en arrière (60 pas).
@@ -808,7 +808,7 @@ Demande du porteur : qu'un client crée son musée **sans toucher au code**, ava
 **Choix retenus, à confirmer par le porteur** (il n'a pas répondu aux trois questions posées, les valeurs proposées ont été prises) :
 
 - L'éditeur est une page du navigateur, **sur ordinateur**, **sans compte** : il écrit dans le dossier du musée, sur l'ordinateur où tourne `npm run dev`. Il vise d'abord le porteur lui-même. Un client non technicien aura besoin d'une version hébergée avec comptes : c'est l'étape 3.
-- **Le plan se choisit à la création.** Le dessin libre des salles viendra plus tard.
+- **Le plan se choisit à la création**, puis se modifie dans l'onglet « Salles » (depuis le 10 décembre 2026) : salles rectangulaires seulement. Le dessin libre des salles (rotonde, salle en L) viendra plus tard.
 - **Les musées créés ne sont pas envoyés sur GitHub** (fichier `.gitignore`) : seul le musée de démonstration fait partie du dépôt. C'est la séparation convenue entre le moteur et le contenu de la banque. Conséquence : un musée créé n'existe que sur l'ordinateur ; il se sauvegarde en copiant son dossier.
 
 **Comment c'est fait :**
@@ -1086,6 +1086,35 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - **Aperçu envoyé le 10 décembre 2026** : la création d'un musée, avant et après la correction, côte à côte.
 - **Versé dans `main` le 10 décembre 2026, sur son accord (« Verse dans main »).** Le recevoir sur son Mac : dans `~/musee-virtuel`, arrêter `npm run dev` s'il tourne (Ctrl + C), `git pull`, puis `npm run dev`. À vérifier : sur `http://localhost:5173/editeur.html`, un musée d'essai tout juste créé s'ouvre aussitôt (le supprimer ensuite). **Vu sur son Mac le 10 décembre 2026 : « Oui ça marche ».**
 
+### Salles modifiables dans l'éditeur (10 décembre 2026)
+
+- **Demande du porteur** : le 10 décembre 2026, neuf axes d'amélioration de l'éditeur lui ont été proposés, dans un ordre recommandé : salles modifiables, import en une fois, parcours et détails, droits des images, objets et mise en scène, décors régionaux (planches d'abord), voix et arabe, bouton « Livrer », éditeur en ligne. Il a choisi de commencer par les salles (« Commencer les salles »).
+- **Ce que fait l'onglet « Salles »**, pour un musée créé avec l'éditeur :
+  - un **plan vu de dessus**, nord en haut. Chaque salle y porte son nom et ses dimensions ; les portes sont des ouvertures dans les murs, en pointillé pour un arc. Un clic choisit une salle. Des boutons « + » ajoutent une salle contre l'un de ses murs ;
+  - pour la salle choisie : son nom, son décor et ses **dimensions**. La largeur va d'ouest en est, la profondeur du nord au sud, de 3 à 40 m ; la hauteur sous plafond, de 3 à 9 m ;
+  - ses **portes** :
+    - leur place sur le mur, réglée par un curseur ; le plan suit pendant qu'on le fait glisser ;
+    - leur largeur : 0,9 m au moins ;
+    - leur forme : droite, arc marocain (1,6 m de large au moins) ou jusqu'au plafond ;
+    - « Retirer cette porte » ; « Ajouter une porte vers … » pour une salle collée à elle sans porte entre les deux ;
+  - **ajouter une salle** au nord, à l'est, au sud ou à l'ouest. Elle mesure 9 m sur 8, moins s'il n'y a pas la place (4 m sur 4 au moins), prend le même décor et a une porte au milieu du mur commun. Elle devient la salle choisie ;
+  - **retirer une salle**, après confirmation. Ses œuvres partent en réserve et ses portes disparaissent. Si la visite y commençait, elle commence dans une salle voisine.
+- **Règles du plan** (`src/editeur/salles.ts`, sans écran, testé seul) :
+  - Une salle qui change de taille garde en place le mur par lequel on y entre en venant du départ. Elle grandit de l'autre côté, et les salles collées à ce côté se décalent, avec tout ce qui se visite après elles. La salle du départ grandit autant des deux côtés, comme toute salle dans l'autre sens.
+  - Une porte garde sa place sur le mur qu'elle partage. Si ce mur raccourcit, elle rétrécit, et perd son arc sous 1,6 m ; l'éditeur le dit.
+  - Un banc, le point de départ et la marge d'une verrière restent dans une salle qui rétrécit.
+  - Les œuvres se raccrochent seules. Celles qui ne tiennent plus vont en réserve, et l'éditeur le dit.
+  - Chaque modification est faite d'abord sur une copie du musée, puis contrôlée : salles qui empiéteraient l'une sur l'autre, porte qui ne mènerait nulle part, portes qui se chevaucheraient, salle coupée du départ, ou toute nouvelle erreur du contrôle. Si quelque chose ne va pas, rien ne change et l'éditeur dit pourquoi, par exemple « Impossible : « Troisième salle » ne serait plus reliée au reste du musée. ». Un bouton qui ne peut pas servir est grisé, avec sa raison.
+  - Un problème de salle ou de porte déjà présent (configuration modifiée à la main) s'affiche en tête de l'onglet.
+- **Musées dont le plan reste fixe** : ceux qui ont une salle réglée à la main (œuvres placées une à une, sculpture, vitrine, rotonde, comptoir, lettrage, faux plafond…), comme la démonstration et le musée des 120 ans. L'onglet montre leur plan et leurs dimensions ; le nom et le décor de chaque salle restent modifiables.
+- **Lumière précalculée** : une salle modifiée est signalée « à recalculer » par le bandeau qui existe déjà, et se recalcule avec son bouton.
+- **Le moteur de visite n'a pas changé** : l'éditeur écrit les dimensions, les salles et les portes dans `museum.json`, que le musée lit comme avant. Le plan de l'onglet est dessiné par `src/editeur/plan.ts`.
+- **Vérifié** :
+  - 19 tests unitaires des règles du plan. Ils couvrent : dimensions et salles qui suivent, portes qui gardent leur place ou rétrécissent, bancs et départ, limites, salles ajoutées ou retirées, portes, refus et leurs raisons, contrôle du plan ;
+  - un test dans un navigateur : élargir une salle ; refus d'une largeur de 50 m ; ajouter une salle ; sa porte en arc, élargie puis déplacée ; une porte entre deux salles qui se touchent ; la salle du milieu, impossible à retirer ; le retrait d'une salle. Le musée ainsi modifié s'ouvre ensuite sans erreur de configuration ;
+  - 421 tests unitaires et 131 tests dans un navigateur, tous au vert.
+- **Pas encore versé dans `main`** : en attente de l'accord du porteur, après l'aperçu.
+
 ### Prochains lots convenus avec le porteur (30 novembre 2026)
 
 - ~~Chambre forte plus claire~~ : piste « Ivoire et laiton » choisie, appliquée et versée dans `main` le 30 novembre 2026 (voir « Chambre forte plus claire : deux pistes à comparer »).
@@ -1094,8 +1123,9 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 
 ## 4. En attente du porteur du projet
 
+- **Salles modifiables dans l'éditeur : aperçu envoyé le 10 décembre 2026.** À lui : dire s'il faut le verser dans `main`, puis l'essayer sur son Mac, sur un musée d'essai (voir « Salles modifiables dans l'éditeur »). Prochain axe proposé : l'import en une fois.
 - **Documents sur la vitre des guichets : versés dans `main` le 10 décembre 2026.** Restent à lui : les questions pour la commissaire (trois dates illisibles, la date d'un titre, le nom exact d'une société, la mention de collection de la seconde vitrine, les dimensions réelles), et les photos des trois documents incomplets. Les voix des huit fiches seront produites quand leurs textes seront validés. À son goût, s'il le souhaite : documents agrandis au-delà de leur taille réelle, vitre retirée, couleur des titres, documents ajoutés au parcours principal.
-- **Questions du 9 décembre 2026 : réponses données.** (1) Mieux présenter les documents de deux vitrines de l'exposition, d'après ses photos : chantier choisi (« Documents des vitrines ») et fait, sur la vitre des guichets du hall, versé dans `main` le 10 décembre 2026 (voir « Documents sur la vitre des guichets ») ; pour les documents encore incomplets, il faut un scan ou une photo droite de chacun. (2) Effacer les marques de droits d'un site tiers sur des photos de monnaies : refusé ; pistes proposées : l'accord du site et ses fichiers d'origine, des photos des pièces de la collection, des images sous licence libre. (3) Axes d'amélioration de l'éditeur, dont douze décors régionaux et des salles modifiables après la création : à prioriser avec lui. (4) Livraison : aujourd'hui, `npm run build` met tous les musées du dossier `public/museums/` dans `dist/` ; livrer un seul musée, par exemple sur le réseau interne d'un client, demande une commande de livraison à écrire. (5) « Ce musée est introuvable » juste après la création d'un musée : chantier choisi le 10 décembre 2026, corrigé, versé dans `main` et vérifié sur son Mac le même jour (voir « « Ce musée est introuvable » juste après la création »).
+- **Questions du 9 décembre 2026 : réponses données.** (1) Mieux présenter les documents de deux vitrines de l'exposition, d'après ses photos : chantier choisi (« Documents des vitrines ») et fait, sur la vitre des guichets du hall, versé dans `main` le 10 décembre 2026 (voir « Documents sur la vitre des guichets ») ; pour les documents encore incomplets, il faut un scan ou une photo droite de chacun. (2) Effacer les marques de droits d'un site tiers sur des photos de monnaies : refusé ; pistes proposées : l'accord du site et ses fichiers d'origine, des photos des pièces de la collection, des images sous licence libre. (3) Axes d'amélioration de l'éditeur, dont douze décors régionaux et des salles modifiables après la création : neuf axes proposés le 10 décembre 2026, dans un ordre recommandé ; le premier, les salles modifiables, est fait (voir « Salles modifiables dans l'éditeur »). (4) Livraison : aujourd'hui, `npm run build` met tous les musées du dossier `public/museums/` dans `dist/` ; livrer un seul musée, par exemple sur le réseau interne d'un client, demande une commande de livraison à écrire. (5) « Ce musée est introuvable » juste après la création d'un musée : chantier choisi le 10 décembre 2026, corrigé, versé dans `main` et vérifié sur son Mac le même jour (voir « « Ce musée est introuvable » juste après la création »).
 - **Pour finir le musée des 120 ans : point du 8 décembre 2026.** Question du porteur : que reste-t-il à faire pour finir le musée, les pistes audio sont-elles bonnes, les objets en 3D sont-ils finalisés ? Contrôle fait sur le `main` du musée, sans rien modifier.
   - **Audio, en place** : 73 voix (70 œuvres et 3 présentations de salle), toutes présentes, au même format (MP3 mono, 24 kHz, 48 kb/s), de -19,6 à -17,8 LUFS, sans saturation, et **toutes à jour avec leur texte** (empreintes de `audio/voix.json`). 10 extraits de la commissaire, rattachés à 31 œuvres. Une musique par salle. Aucun fichier cité par le musée ne manque (144 images, 107 pistes, 15 modèles, 2 vidéos).
   - **Audio, à décider** : deux voix cohabitent. 43 lectures gardent la voix de synthèse d'origine, qui lit le cartel puis le commentaire (de 17 à 58 s) ; 30 ont la voix fournie par le porteur, qui ne lit que le commentaire (de 5 à 18 s). Elles alternent dans la chambre forte (28 et 17). Claude ne peut pas écouter : les mots et les noms propres restent à contrôler à l'oreille. Cinq extraits de la commissaire commencent ou finissent net, au milieu d'un son (un fondu très court est possible). Deux voix de synthèse portent un petit bruit dans leurs 50 dernières millisecondes, après le dernier mot et un silence (mesuré, non entendu ; à couper). Les 17 anciens fichiers de voix sans œuvre sont toujours là (2,5 Mo).
@@ -1227,6 +1257,7 @@ Demande du porteur, après une recherche de bibliothèques libres : mener les si
 - En longeant un mur, le visiteur peut être retenu au bord d'une porte. Le passage d'une porte est plus étroit qu'elle, de 30 cm de chaque côté. Un visiteur engagé de quelques centimètres dans ce passage est arrêté par son bord s'il pousse le long du mur ; il repart en s'écartant un peu du mur. C'est la règle de marche de tous les appareils, mais en casque la tête passe la limite sans que le visiteur le veuille, et son point d'appui s'engage alors dans le passage. Par le calcul, pour un visiteur venu au mur puis qui le longe, la tête oscillant de 2 cm : joystick poussé exactement le long du mur, il est retenu puis repart dans 149 passages sur 200, et reste bloqué plus de 6 secondes dans 5 ; joystick imprécis de 5°, il reste bloqué plus de 6 secondes dans 67 passages sur 200. La marge de 5 cm ne l'évitait pas (63 passages bloqués sur 200 dans le même calcul). Non corrigé : à observer sur un vrai casque, puis à traiter, par exemple en laissant le point d'appui contourner le bord du passage.
 - Hors déplacement en douceur, deux chemins pourraient encore mener le visiteur à un endroit non praticable, d'où il ne sortirait plus à pied (il lui resterait le plan, un parcours ou un clic sur une œuvre). Relevés le 17 novembre 2026, non corrigés. (1) Un banc, un socle ou une fontaine posé sur un point d'arrivée (départ, entrée d'une salle depuis le plan) : le contrôle de la configuration ne le signale pas. (2) Le modèle 3D d'une sculpture large qui finit de charger pendant que le visiteur se tient contre son socle : la zone réservée passe alors de 70 cm à 1,17 m de rayon au plus. Aucun des deux ne peut se produire dans le musée de démonstration tel qu'il est. Un troisième chemin relevé le même jour, retirer le casque la tête au-delà de la limite de marche, est corrigé par le point d'appui.
 - L'éditeur ne s'utilise que sur ordinateur, sur la machine où tourne `npm run dev`, et il n'a pas encore été essayé sur un vrai Mac. Ses limites sont listées dans « Outil d'administration ».
+- Dans l'éditeur, le plan ne se modifie que pour un musée créé avec lui, aux salles rectangulaires, sans rien de posé à la main. Une salle entourée de salles qui se touchent entre elles, en boucle, ne peut pas grandir dans ce sens : l'éditeur le dit. Les rotondes et les salles en L viendront plus tard.
 - Un fichier ajouté au dossier `public/museums/` en dehors de l'éditeur pendant que `npm run dev` tourne n'est servi qu'une fois signalé par l'ordinateur, parfois avec retard sur Mac. Cela vaut pour une copie à la main, `npm run musee -- synchroniser` ou `npm run lumiere` lancé dans un autre Terminal. Pour un musée entier, l'éditeur l'attend 9 secondes, puis conseille de recharger la page ou de relancer `npm run dev`. Les fichiers que l'éditeur écrit lui-même sont servis aussitôt : voir « « Ce musée est introuvable » juste après la création ».
 - Pendant que l'aperçu de l'éditeur se recharge, l'éditeur peut marquer un court temps d'arrêt sur un ordinateur sans carte graphique : l'aperçu partage le fil d'exécution de l'éditeur, et le processeur y dessine la 3D. 1,7 s mesurées pour un musée neuf de trois salles, contre 17,3 s avant le 24 novembre 2026, quand le canvas floutait aussi les nuages des textures (voir « Nuages des textures »). Avec une carte graphique, ce dessin revient d'ordinaire à la carte (non mesuré). `editeur.html?apercu=low` allège l'aperçu.
 
@@ -1249,6 +1280,8 @@ editeur.html                Page de l'éditeur de musée (absente de la version 
 src/editeur/main.ts         Éditeur : onglets Œuvres, Salles, Musée, Contrôle ; enregistrement, aperçu, recadrage ;
                             page de choix et couverture, alerte et calcul de la lumière, démonstration protégée
 src/editeur/modele.ts       Éditeur : création d'un musée, ajout et déplacement des œuvres (sans écran, testé seul)
+src/editeur/salles.ts       Éditeur : règles du plan (dimensions, salles ajoutées ou retirées, portes, contrôle) (sans écran, testé seul)
+src/editeur/plan.ts         Éditeur : plan de l'onglet Salles, vu de dessus, cliquable
 src/editeur/api.ts          Éditeur : échanges avec le service d'écriture
 src/editeur/editeur.css     Styles de l'éditeur
 
@@ -1306,8 +1339,8 @@ scripts/lumiere-installer.mjs  Prépare un ordinateur pour ce calcul (« npm run
 scripts/editeur-serveur.mjs Service d'écriture de l'éditeur, ajouté au serveur de développement : musées, images,
                             page de choix et couvertures, calcul de la lumière, rétablissement de la démonstration ;
                             chaque fichier écrit est signalé aussitôt au serveur, qui le sert sans attendre
-tests/unit/                 Tests unitaires (Vitest) : 402 tests
-tests/e2e/                  Tests dans un navigateur (Playwright) : 130 tests
+tests/unit/                 Tests unitaires (Vitest) : 421 tests
+tests/e2e/                  Tests dans un navigateur (Playwright) : 131 tests
 tests/fixtures/             Musée de test figé, indépendant de la démo
 docs/selection-oeuvres.md   Sélection d'œuvres réelles : source et licence de chaque pièce
 docs/selection-oeuvres.json Les mêmes données, pour l'intégration
